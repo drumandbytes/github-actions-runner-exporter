@@ -142,7 +142,7 @@ window it sees and alerts on the lowest.
 | Env var | Default | Required |
 | --- | --- | --- |
 | `GITHUB_ORG` | | yes |
-| `GITHUB_TOKEN` | | yes — see [Token permissions](#token-permissions) |
+| `GITHUB_TOKEN` | | yes, see [Token permissions](#token-permissions) |
 | `LISTEN_ADDR` | `:9222` | |
 | `GITHUB_REQUEST_TIMEOUT` | `10s` | |
 | `RUNNER_CACHE_TTL` | `15s` | |
@@ -172,7 +172,7 @@ docker build -t github-actions-runner-exporter .
 ```
 
 CI (`.github/workflows/validate.yml`) gates on the `drumandbytes/reusable-actions`
-`go-ci.yml` lint job and a Docker smoke test (`/healthz` against fake credentials —
+`go-ci.yml` lint job and a Docker smoke test (`/healthz` against fake credentials,
 never a real GitHub org). The Trivy image scan runs separately (`security.yml`,
 on PRs and weekly on main). `build.yml` pushes multi-arch
 images to GHCR with SLSA provenance attestation on push to `main`/tags.

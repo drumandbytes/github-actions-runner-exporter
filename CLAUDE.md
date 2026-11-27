@@ -10,8 +10,8 @@ one cache. Here it's two *data domains* with genuinely different
 staleness tolerances: runner online/busy state is real-time by nature,
 while repo/CI/PR/Dependabot stats cost ~3 GitHub API calls per repo per
 refresh and would blow through the rate limit if polled that often
-across a few dozen repos. Do not collapse these back into one cache TTL
-— that either makes runner status sluggish or burns the rate limit,
+across a few dozen repos. Do not collapse these back into one cache TTL,
+that either makes runner status sluggish or burns the rate limit,
 depending on which TTL "wins".
 
 ## Architecture
@@ -22,7 +22,7 @@ depending on which TTL "wins".
   `.../pulls`, `.../dependabot/alerts`). The rate-limit budget comes from
   the `X-RateLimit-*` headers of those responses, not `GET /rate_limit`,
   which reports used=0 for our tokens. `OpenPRCount` reads
-  the page count off the `Link` response header instead of paginating —
+  the page count off the `Link` response header instead of paginating,
   deliberate: it's one request regardless of how many open PRs a repo has,
   and stays on the *core* rate limit rather than the separately-throttled
   Search API. `RunsCreatedSince` and `RunJobs` follow `Link: rel="next"`
@@ -51,7 +51,7 @@ completed run; every finished job is observed once into the
 also keeps the per-active-workflow `github_repo_ci_last_run_*` snapshot
 (a failing workflow mustn't hide behind a later green one in the same
 repo), seeded at startup with one `LatestRunForWorkflow` per workflow.
-The watermark is pinned by the oldest in-progress run (capped at 24h) —
+The watermark is pinned by the oldest in-progress run (capped at 24h),
 don't add `status=completed` to the runs query, or a slow run created
 before a faster one gets skipped forever. Dedupe is by (run ID, attempt)
 and job ID, kept 48h. A restart starts from "now"; nothing is replayed.
@@ -68,8 +68,8 @@ docker build -t github-actions-runner-exporter .
 ```
 
 CI (`.github/workflows/validate.yml`) gates on the `drumandbytes/reusable-actions`
-`go-ci.yml` lint job and a Docker smoke test (`/healthz` against fake credentials
-— never a real GitHub org). The Trivy image scan is its own workflow
+`go-ci.yml` lint job and a Docker smoke test (`/healthz` against fake credentials,
+never a real GitHub org). The Trivy image scan is its own workflow
 (`security.yml`: PRs plus a weekly run on main), kept out of `validate.yml` so
 a CVE can't block every Dependabot merge. `build.yml` pushes
 multi-arch images to GHCR with SLSA provenance attestation on push to
