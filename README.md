@@ -27,7 +27,7 @@ the store, see [Run history](#run-history).
 | | Runner status | Org/repo stats |
 | --- | --- | --- |
 | Poll interval | `RUNNER_CACHE_TTL` (default 15s) | `ORG_CACHE_TTL` (default 5m) |
-| Why | Genuinely real-time - a runner picking up a job matters within seconds | CI/PR/Dependabot signals don't change that fast, and cost 4 calls per repo per refresh, plus 1 per newly finished run - polling that every 15s across a few dozen repos would burn through GitHub's 5,000/hour rate limit for no benefit |
+| Why | Genuinely real-time: a runner picking up a job matters within seconds | CI/PR/Dependabot signals don't change that fast, and cost 4 calls per repo per refresh, plus 1 per newly finished run: polling that every 15s across a few dozen repos would burn through GitHub's 5,000/hour rate limit for no benefit |
 
 Both are polled on a timer in the background, not when Prometheus scrapes,
 so a scrape never waits on GitHub and always reads data at most one
@@ -49,7 +49,7 @@ scrape.
 | `github_rate_limit_window_remaining` | `reset` | Remaining budget per active core window, labelled with its reset time. GitHub counts per region, so one token can have several windows at once, and which one a call counts against depends on the endpoint. A window's series disappears once it resets |
 | `github_api_requests_total` | `result` | GitHub API requests: `fresh` (a full 200) and `not_modified` (a 304 answered from the in-memory conditional-request cache). GitHub documents 304s as not counted against the rate limit, and that held when measured: 285 304s and 1 fresh request used 23 of the budget over 9 min. The budget is per account, so other tools using the same token (a shields.io authorization did, 72 per 9 min) show up in `github_rate_limit_remaining` too |
 | `github_repo_open_prs` | `repo` | Number of open pull requests |
-| `github_repo_ci_last_run_conclusion` | `repo`, `workflow`, `url`, `conclusion` | Always 1 - an "info" metric. `conclusion` is GitHub's own string verbatim (`success`, `failure`, `cancelled`, `skipped`, `neutral`, `timed_out`, `action_required`, `stale`), not collapsed to pass/fail here - what counts as "actually broken" is a dashboard-level call. `url` links to the run on github.com. Absent if the workflow has never run |
+| `github_repo_ci_last_run_conclusion` | `repo`, `workflow`, `url`, `conclusion` | Always 1: an "info" metric. `conclusion` is GitHub's own string verbatim (`success`, `failure`, `cancelled`, `skipped`, `neutral`, `timed_out`, `action_required`, `stale`), not collapsed to pass/fail here: what counts as "actually broken" is a dashboard-level call. `url` links to the run on github.com. Absent if the workflow has never run |
 | `github_repo_ci_last_run_timestamp_seconds` | `repo`, `workflow` | Unix timestamp of that workflow's latest completed run |
 | `github_repo_ci_last_run_duration_seconds` | `repo`, `workflow` | Duration of that workflow's latest completed run, created → last update, so it includes queue time (the `github_job_*` histograms split the two) |
 | `github_job_queue_seconds` | `repo`, `workflow`, `job_name`, `runner`, `runner_label`, `conclusion` | Histogram: time each finished job waited for a runner (`created_at` → `started_at`) |
@@ -74,7 +74,7 @@ Prometheus does.
 - **Dedupe:** finished runs (per attempt) and job IDs are remembered for
   48h, so overlapping polls and re-runs never double-count. A re-run
   counts as another run; jobs it carries over unchanged aren't recorded twice.
-- **Restart:** starts from "now" - nothing that finished before startup is
+- **Restart:** starts from "now": nothing that finished before startup is
   replayed. On startup one `LatestRunForWorkflow` call per active workflow
   fills the `github_repo_ci_last_run_*` metrics.
 - Skipped jobs and jobs cancelled before a runner picked them up aren't
