@@ -85,7 +85,7 @@ Prometheus does.
   minus `self-hosted`, e.g. `oracle-x64` / `oracle-arm64`: one per pool.
 - Buckets: 5s, 10s, 30s, 1m, 2m, 3m, 5m, 10m, 15m, 20m, 30m, 60m.
 - Cardinality grows with repo × workflow × job × runner × conclusion
-  combinations that actually ran, × 14 series per histogram.
+  combinations that actually ran, × 15 series per histogram (12 buckets, +Inf, sum and count).
 
 Example PromQL:
 
