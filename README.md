@@ -156,9 +156,9 @@ window it sees and alerts on the lowest.
 ## Token permissions
 
 A fine-grained PAT needs:
-- **Repository access: All repositories** — scoping it to a curated list means every repo-level metric (PRs, CI, Dependabot) silently only covers the repos you picked.
+- **Repository access: All repositories**: scoping it to a curated list means every repo-level metric (PRs, CI, Dependabot) silently only covers the repos you picked.
 - Repository permissions: **Metadata** (read, auto-included), **Pull requests** (read), **Actions** (read), **Dependabot alerts** (read).
-- Organization permissions: whatever GitHub's console offers for self-hosted runners (its REST API docs only document `admin:org` for the classic-PAT path to that endpoint — narrower fine-grained scoping isn't guaranteed available for every org plan).
+- Organization permissions: whatever GitHub's console offers for self-hosted runners (its REST API docs only document `admin:org` for the classic-PAT path to that endpoint, narrower fine-grained scoping isn't guaranteed available for every org plan).
 
 Adoption traffic (`ADOPTION_REPOS`) additionally needs **Administration** (read) on those repos, which is what GitHub's traffic endpoints require beyond push access. Stars, forks and release downloads need nothing extra. Without it, traffic metrics are simply absent (`github_repo_traffic_ok` = 0).
 

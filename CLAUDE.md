@@ -4,7 +4,7 @@
 
 github-actions-runner-exporter is a small Go exporter serving `/metrics`
 (Prometheus, via `client_golang`) built around two independently cached
-domains, not one shared cache — unlike `pve-metrics-exporter` (this
+domains, not one shared cache, unlike `pve-metrics-exporter` (this
 repo's sibling/template), which coalesces two *output formats* around
 one cache. Here it's two *data domains* with genuinely different
 staleness tolerances: runner online/busy state is real-time by nature,
@@ -16,7 +16,7 @@ depending on which TTL "wins".
 
 ## Architecture
 
-- `internal/github` — REST client for every GitHub endpoint this exporter
+- `internal/github`: REST client for every GitHub endpoint this exporter
   calls (`orgs/{org}/actions/runners`, `orgs/{org}/repos`,
   `repos/{owner}/{repo}/actions/workflows`, `.../actions/workflows/{id}/runs`,
   `.../pulls`, `.../dependabot/alerts`). The rate-limit budget comes from
@@ -27,21 +27,21 @@ depending on which TTL "wins".
   and stays on the *core* rate limit rather than the separately-throttled
   Search API. `RunsCreatedSince` and `RunJobs` follow `Link: rel="next"`
   pagination; `LatestRunForWorkflow` is only used for the startup bootstrap.
-- `internal/fetch` — generic `Fetcher[T]`, the caching layer both domains
+- `internal/fetch`: generic `Fetcher[T]`, the caching layer both domains
   share. Each Fetcher polls on its own timer (the domain's TTL), not on
   scrape, so `Get` never blocks: it serves the latest result, an error
   until the first poll finishes, or an error past max-stale. Generic
   specifically because this logic would otherwise be copy-pasted per domain.
-- `internal/runners`, `internal/orgstats` — `Build` functions that turn
+- `internal/runners`, `internal/orgstats`, `Build` functions that turn
   the client's raw responses into each domain's `Summary`. `orgstats.Build`
   swallows per-repo call failures deliberately (one repo the token can't
   see, or with Dependabot disabled, shouldn't blank out every other
-  repo's data) — but propagates a failure of `Repos` itself, since nothing else can
+  repo's data), but propagates a failure of `Repos` itself, since nothing else can
   proceed without it.
-- `internal/adoption` — opt-in (`ADOPTION_REPOS`, names and/or `public` = every public non-archived non-fork org repo, expanded on each poll from `Client.Repos`) third domain on its own Fetcher (default 1h): stars/forks/watchers, release asset `download_count`, and the 14-day traffic API as per-UTC-day series so Prometheus keeps the history GitHub drops. A 403 on traffic (token lacks Administration read) only sets `github_repo_traffic_ok` 0; it never fails the poll. Registered separately (`collector.Adoption`).
-- `internal/collector` — adapts the runner and org `Summary` types into Prometheus
+- `internal/adoption`: opt-in (`ADOPTION_REPOS`, names and/or `public` = every public non-archived non-fork org repo, expanded on each poll from `Client.Repos`) third domain on its own Fetcher (default 1h): stars/forks/watchers, release asset `download_count`, and the 14-day traffic API as per-UTC-day series so Prometheus keeps the history GitHub drops. A 403 on traffic (token lacks Administration read) only sets `github_repo_traffic_ok` 0; it never fails the poll. Registered separately (`collector.Adoption`).
+- `internal/collector`: adapts the runner and org `Summary` types into Prometheus
   metrics for `/metrics`, on one shared `prometheus.Collector`.
-- `internal/config` — env var parsing (see README's Configuration table).
+- `internal/config`: env var parsing (see README's Configuration table).
 
 CI history comes from an incremental run feed (`orgstats.Feed`), not
 per-workflow polling: per repo, per `ORG_CACHE_TTL` refresh, one
@@ -77,7 +77,7 @@ multi-arch images to GHCR with SLSA provenance attestation on push to
 
 ## Conventions
 
-- Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, …) — `release-please`
+- Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, …), `release-please`
   reads them for versioning/changelog. No `Co-Authored-By` trailers.
 - Requires a real GitHub org + PAT with the permissions in README's Token
   permissions section to exercise end-to-end; there's no mock/fixture
