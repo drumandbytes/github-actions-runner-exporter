@@ -12,7 +12,7 @@ GitHub doesn't publish any of this as metrics itself, and there's no
 single well-maintained community exporter that covers it. Runner
 up/busy state is real-time by nature; everything else (CI status, PR
 counts, Dependabot alerts, rate limit) is polled on a much slower cache
-TTL, deliberately - see [Two cache tiers](#two-cache-tiers) below.
+TTL, deliberately; see [Two cache tiers](#two-cache-tiers) below.
 
 CI status is tracked **per active workflow**, not per repo: checking
 only the single most recent run across a repo's whole Actions history
@@ -20,7 +20,7 @@ would let a failing workflow hide behind a later, unrelated, successful
 one (e.g. a broken `Validate` masked by a subsequent green `Build`).
 
 Job queue and run times are recorded as **history**, with Prometheus as
-the store - see [Run history](#run-history).
+the store, see [Run history](#run-history).
 
 ## Two cache tiers
 
