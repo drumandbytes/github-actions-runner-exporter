@@ -22,7 +22,7 @@ depending on which TTL "wins".
   `.../pulls`, `.../dependabot/alerts`). The rate-limit budget comes from
   the `X-RateLimit-*` headers of those responses, not `GET /rate_limit`,
   which reports used=0 for our tokens. `OpenPRCount` reads
-  the page count off the `Link` response header instead of paginating,
+  the page count off the `Link` response header instead of paginating;
   deliberate: it's one request regardless of how many open PRs a repo has,
   and stays on the *core* rate limit rather than the separately-throttled
   Search API. `RunsCreatedSince` and `RunJobs` follow `Link: rel="next"`
@@ -32,7 +32,7 @@ depending on which TTL "wins".
   scrape, so `Get` never blocks: it serves the latest result, an error
   until the first poll finishes, or an error past max-stale. Generic
   specifically because this logic would otherwise be copy-pasted per domain.
-- `internal/runners`, `internal/orgstats`, `Build` functions that turn
+- `internal/runners`, `internal/orgstats`: `Build` functions that turn
   the client's raw responses into each domain's `Summary`. `orgstats.Build`
   swallows per-repo call failures deliberately (one repo the token can't
   see, or with Dependabot disabled, shouldn't blank out every other
@@ -51,7 +51,7 @@ completed run; every finished job is observed once into the
 also keeps the per-active-workflow `github_repo_ci_last_run_*` snapshot
 (a failing workflow mustn't hide behind a later green one in the same
 repo), seeded at startup with one `LatestRunForWorkflow` per workflow.
-The watermark is pinned by the oldest in-progress run (capped at 24h),
+The watermark is pinned by the oldest in-progress run (capped at 24h);
 don't add `status=completed` to the runs query, or a slow run created
 before a faster one gets skipped forever. Dedupe is by (run ID, attempt)
 and job ID, kept 48h. A restart starts from "now"; nothing is replayed.
@@ -77,7 +77,7 @@ multi-arch images to GHCR with SLSA provenance attestation on push to
 
 ## Conventions
 
-- Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, …), `release-please`
+- Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, …); `release-please`
   reads them for versioning/changelog. No `Co-Authored-By` trailers.
 - Requires a real GitHub org + PAT with the permissions in README's Token
   permissions section to exercise end-to-end; there's no mock/fixture
