@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -52,10 +53,9 @@ type cachedResponse struct {
 
 const (
 	// a page this large is passed through uncached rather than held in memory
-	maxCachedBody    = 2 << 20
-	maxCachedEntries = 4096
-	// Run and job lists get a new URL per run and are never asked for again.
-	// Longer than the slowest poll (adoption, 1h), or its responses never get a 304.
+	maxCachedBody = 2 << 20
+	// The run feed keeps moving to new URLs, so old ones must expire.
+	// Keep above the slowest poll (adoption, 1h), or it never gets a 304.
 	cacheIdleTTL = 2 * time.Hour
 )
 
@@ -130,17 +130,7 @@ func (c *Client) request(ctx context.Context, url string) (*http.Response, error
 			c.cache = map[string]cachedResponse{}
 		}
 		now := c.now()
-		for k, v := range c.cache {
-			if now.Sub(v.used) > cacheIdleTTL {
-				delete(c.cache, k)
-			}
-		}
-		if _, known := c.cache[url]; !known && len(c.cache) >= maxCachedEntries {
-			for k := range c.cache { // full: drop one, any one
-				delete(c.cache, k)
-				break
-			}
-		}
+		maps.DeleteFunc(c.cache, func(_ string, v cachedResponse) bool { return now.Sub(v.used) > cacheIdleTTL })
 		c.cache[url] = cachedResponse{etag: resp.Header.Get("ETag"), link: resp.Header.Get("Link"), body: body, used: now}
 		c.mu.Unlock()
 	}
