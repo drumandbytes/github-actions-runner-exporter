@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.9.2](https://github.com/drumandbytes/github-actions-runner-exporter/compare/v1.9.1...v1.9.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **dashboards:** sum daily views and clones over the selected repos ([3192578](https://github.com/drumandbytes/github-actions-runner-exporter/commit/31925789940653474c672bab837935282e47e830))
+* refuse to start on an invalid duration ([52d06bc](https://github.com/drumandbytes/github-actions-runner-exporter/commit/52d06bc04df7f2e9d14c26f5ed02c6d8093ae276))
+* report failed GitHub reads as missing, and log them ([ce0ea4e](https://github.com/drumandbytes/github-actions-runner-exporter/commit/ce0ea4ef0c319a8fa6e25fc4c77d6dbc5fd4a337))
+
 ## [1.9.1](https://github.com/drumandbytes/github-actions-runner-exporter/compare/v1.9.0...v1.9.1) (2026-12-29)
 
 
