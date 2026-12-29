@@ -255,41 +255,30 @@ func TestOversizedBodiesAreNotCachedButStillRead(t *testing.T) {
 	}
 }
 
-// Every run has its own jobs URL, fetched once: those bodies must not pile up until maxCachedEntries.
+// The run feed keeps moving to new URLs; what it leaves behind must not pile up.
 func TestIdleCacheEntriesAreDropped(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("ETag", `"v1"`)
-		if r.Header.Get("If-None-Match") != "" {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		if strings.HasSuffix(r.URL.Path, "/jobs") {
-			_, _ = w.Write([]byte(`{"jobs":[]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`[]`))
-	}))
+	var hits []string
+	srv := etagServer(&hits)
 	defer srv.Close()
 	now := time.Now()
 	c := NewClient("org", "token", time.Second)
-	c.baseURL = srv.URL
 	c.now = func() time.Time { return now }
 
-	const polls = 100
+	const polls, interval = 100, 5 * time.Minute
 	for i := range polls {
-		if _, err := c.RunJobs(context.Background(), "repo", int64(i)); err != nil {
-			t.Fatal(err)
+		for _, path := range []string{fmt.Sprintf("/once/%d", i), "/polled"} {
+			resp, err := c.request(context.Background(), srv.URL+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
 		}
-		if _, err := c.Repos(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		now = now.Add(5 * time.Minute)
+		now = now.Add(interval)
 	}
-	if limit := int(cacheIdleTTL/(5*time.Minute)) + 2; len(c.cache) > limit {
+	if limit := int(cacheIdleTTL/interval) + 2; len(c.cache) > limit {
 		t.Fatalf("%d entries cached after %d polls, want at most %d", len(c.cache), polls, limit)
 	}
-	// the repo list is asked for on every poll, so it stays and keeps answering 304
 	if _, notModified := c.RequestCounts(); notModified != polls-1 {
-		t.Fatalf("%d not modified, want %d", notModified, polls-1)
+		t.Fatalf("%d not modified, want %d: /polled must stay cached", notModified, polls-1)
 	}
 }

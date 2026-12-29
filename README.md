@@ -150,7 +150,7 @@ window it sees and alerts on the lowest.
 | `ORG_CACHE_TTL` | `5m` | |
 | `ORG_CACHE_MAX_STALE` | `30m` | |
 | `ADOPTION_REPOS` | | no; enables [adoption stats](#adoption-stats). Repo names, and/or `public` for all public repos |
-| `ADOPTION_CACHE_TTL` | `1h` | |
+| `ADOPTION_CACHE_TTL` | `1h` | no; above `2h`, unchanged responses count against the rate limit again |
 | `ADOPTION_CACHE_MAX_STALE` | `3h` | |
 
 ## Token permissions
