@@ -50,6 +50,8 @@ func (f *Fetcher[T]) refresh() {
 		f.lastErr = err
 		if f.haveData {
 			f.log.Warn("refresh failed, serving stale cached data", "error", err)
+		} else {
+			f.log.Warn("first poll failed, no data yet", "error", err)
 		}
 		return
 	}

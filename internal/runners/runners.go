@@ -3,7 +3,6 @@ package runners
 
 import (
 	"context"
-	"time"
 
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/github"
 )
@@ -16,8 +15,7 @@ type Runner struct {
 }
 
 type Summary struct {
-	GeneratedAt time.Time
-	Runners     []Runner
+	Runners []Runner
 }
 
 func Build(ctx context.Context, client *github.Client) (Summary, error) {
@@ -26,7 +24,7 @@ func Build(ctx context.Context, client *github.Client) (Summary, error) {
 		return Summary{}, err
 	}
 
-	s := Summary{GeneratedAt: time.Now()}
+	var s Summary
 	for _, r := range runners {
 		s.Runners = append(s.Runners, Runner{
 			Name: r.Name,

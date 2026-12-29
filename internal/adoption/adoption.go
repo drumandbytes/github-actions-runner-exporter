@@ -5,9 +5,10 @@ package adoption
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/github"
 )
@@ -33,11 +34,15 @@ type Hits struct {
 type RepoStats struct {
 	Name string
 
-	Stars, Forks, Watchers, OpenIssues int
+	Stars, Forks, Watchers int
+
+	OpenIssues   int
+	OpenIssuesOK bool // false: the PR count to subtract couldn't be read
 
 	Downloads []AssetDownloads
 
-	// Traffic* are empty and TrafficOK is false when the token lacks push access.
+	// Traffic* are empty and TrafficOK is false when any traffic read
+	// failed, usually because the token lacks push access.
 	TrafficOK bool
 	Views     []Day
 	Clones    []Day
@@ -46,8 +51,7 @@ type RepoStats struct {
 }
 
 type Summary struct {
-	GeneratedAt time.Time
-	Repos       []RepoStats
+	Repos []RepoStats
 }
 
 // Client is the subset of *github.Client this package calls; tests fake it.
@@ -99,16 +103,23 @@ func resolve(ctx context.Context, client Client, repos []string) ([]string, erro
 	return out, nil
 }
 
-// Build fails only when a repo's basic info or releases can't be read; a
-// missing traffic permission just leaves TrafficOK false.
-func Build(ctx context.Context, client Client, repos []string) (Summary, error) {
-	s := Summary{GeneratedAt: time.Now()}
+// Build skips repos that return 404 and fails when every repo does. Any other
+// failure to read a repo's info or releases fails the poll, so the cached data
+// stays up instead of the repo dropping out for a whole interval.
+func Build(ctx context.Context, client Client, repos []string, log *slog.Logger) (Summary, error) {
+	var s Summary
 	repos, err := resolve(ctx, client, repos)
 	if err != nil {
 		return Summary{}, err
 	}
+	var skipped error
 	for _, name := range repos {
 		info, err := client.RepoInfo(ctx, name)
+		if errors.Is(err, github.ErrNotFound) {
+			log.Warn("skipping adoption repo", "repo", name, "error", err)
+			skipped = err
+			continue
+		}
 		if err != nil {
 			return Summary{}, err
 		}
@@ -119,10 +130,11 @@ func Build(ctx context.Context, client Client, repos []string) (Summary, error) 
 
 		r := RepoStats{
 			Name: name, Stars: info.Stars, Forks: info.Forks, Watchers: info.Watchers,
-			OpenIssues: info.OpenIssuesAndPRs,
 		}
-		if prs, err := client.OpenPRCount(ctx, name); err == nil {
-			r.OpenIssues -= prs
+		if prs, err := client.OpenPRCount(ctx, name); err != nil {
+			log.Warn("reading open PRs failed", "repo", name, "error", err)
+		} else {
+			r.OpenIssues, r.OpenIssuesOK = info.OpenIssuesAndPRs-prs, true
 		}
 		for _, rel := range releases {
 			if rel.Draft {
@@ -137,7 +149,9 @@ func Build(ctx context.Context, client Client, repos []string) (Summary, error) 
 		clones, cErr := client.TrafficClones(ctx, name)
 		refs, rErr := client.TrafficReferrers(ctx, name)
 		paths, pErr := client.TrafficPaths(ctx, name)
-		if vErr == nil && cErr == nil && rErr == nil && pErr == nil {
+		if err := errors.Join(vErr, cErr, rErr, pErr); err != nil {
+			log.Warn("reading traffic failed", "repo", name, "error", err)
+		} else {
 			r.TrafficOK = true
 			r.Views, r.Clones = days(views), days(clones)
 			for _, x := range refs {
@@ -148,6 +162,9 @@ func Build(ctx context.Context, client Client, repos []string) (Summary, error) 
 			}
 		}
 		s.Repos = append(s.Repos, r)
+	}
+	if len(s.Repos) == 0 && skipped != nil {
+		return Summary{}, skipped
 	}
 	return s, nil
 }

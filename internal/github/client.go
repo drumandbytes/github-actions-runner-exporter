@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -18,6 +19,16 @@ import (
 )
 
 const apiBase = "https://api.github.com"
+
+// ErrNotFound is a 404: the repo is gone, or the token can't see it.
+var ErrNotFound = errors.New("not found")
+
+func statusError(url string, status int) error {
+	if status == http.StatusNotFound {
+		return fmt.Errorf("%s returned HTTP 404: %w", url, ErrNotFound)
+	}
+	return fmt.Errorf("%s returned HTTP %d", url, status)
+}
 
 type Client struct {
 	baseURL    string // apiBase; tests point it at httptest
@@ -177,7 +188,7 @@ func (c *Client) getPage(ctx context.Context, url string, out interface{}) (next
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s returned HTTP %d", url, resp.StatusCode)
+		return "", statusError(url, resp.StatusCode)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return "", fmt.Errorf("decoding response from %s: %w", url, err)
@@ -294,7 +305,7 @@ func (c *Client) OpenPRCount(ctx context.Context, repo string) (int, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("%s returned HTTP %d", url, resp.StatusCode)
+		return 0, statusError(url, resp.StatusCode)
 	}
 
 	if m := lastPageRegexp.FindStringSubmatch(resp.Header.Get("Link")); m != nil {

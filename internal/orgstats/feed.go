@@ -2,9 +2,10 @@ package orgstats
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -34,13 +35,15 @@ type repoState struct {
 	watermark time.Time
 	// latest completed run per workflow ID
 	last map[int64]WorkflowCI
+	// workflow IDs whose latest run has been looked up
+	seeded map[int64]bool
 }
 
 // Feed polls each repo's runs created since a per-repo watermark and records
 // every finished job once into histograms. History lives in Prometheus; the
 // feed only remembers enough to not double-count. A restart starts from "now".
+// Poll isn't safe for concurrent use; Fetcher runs one build at a time.
 type Feed struct {
-	mu    sync.Mutex // Fetcher may run two builds at once
 	now   func() time.Time
 	start time.Time
 
@@ -95,25 +98,23 @@ func (f *Feed) Collect(ch chan<- prometheus.Metric) {
 }
 
 // Poll records the repo's newly finished runs and returns the latest completed
-// run of each active workflow. Errors are swallowed like the rest of a repo's
-// stats: the watermark just doesn't move past what wasn't processed.
-func (f *Feed) Poll(ctx context.Context, client Client, repo string, active []github.Workflow) []WorkflowCI {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
+// run of each active workflow. The result is valid even with an error: whatever
+// failed is retried on the next poll.
+func (f *Feed) Poll(ctx context.Context, client Client, repo string, active []github.Workflow) ([]WorkflowCI, error) {
 	now := f.now()
 	f.prune(now)
 
 	st, ok := f.repos[repo]
 	if !ok {
-		st = f.bootstrap(ctx, client, repo, active)
+		st = &repoState{watermark: f.start, last: map[int64]WorkflowCI{}, seeded: map[int64]bool{}}
 		f.repos[repo] = st
 	}
+	seedErr := st.seed(ctx, client, repo, active, now)
 	names := make(map[int64]string, len(active))
 	for _, wf := range active {
 		names[wf.ID] = wf.Name
 	}
-	f.advance(ctx, client, repo, st, names, now)
+	advanceErr := f.advance(ctx, client, repo, st, names, now)
 
 	out := make([]WorkflowCI, 0, len(active))
 	for _, wf := range active {
@@ -121,39 +122,48 @@ func (f *Feed) Poll(ctx context.Context, client Client, repo string, active []gi
 		ci.Name = wf.Name
 		out = append(out, ci)
 	}
-	return out
+	return out, errors.Join(seedErr, advanceErr)
 }
 
-// bootstrap seeds the last-run snapshot so it's populated before anything new
-// finishes. Records nothing: history before startup isn't replayed.
-func (f *Feed) bootstrap(ctx context.Context, client Client, repo string, active []github.Workflow) *repoState {
-	st := &repoState{watermark: f.start, last: map[int64]WorkflowCI{}}
+// seed looks up each workflow's latest run once, so the last-run snapshot is
+// populated before anything new finishes. Records nothing: history before
+// startup isn't replayed. A failed lookup is retried on the next poll.
+func (st *repoState) seed(ctx context.Context, client Client, repo string, active []github.Workflow, now time.Time) error {
+	var errs []error
 	for _, wf := range active {
+		if _, known := st.last[wf.ID]; known || st.seeded[wf.ID] {
+			continue
+		}
 		run, ok, err := client.LatestRunForWorkflow(ctx, repo, wf.ID)
-		if err != nil || !ok {
+		if err != nil {
+			errs = append(errs, fmt.Errorf("latest run of %q: %w", wf.Name, err))
 			continue
 		}
-		if run.Status != "completed" {
-			// in flight at startup: reach back so it's recorded when it finishes
-			if run.CreatedAt.Before(st.watermark) {
-				st.watermark = run.CreatedAt
+		st.seeded[wf.ID] = true
+		switch {
+		case !ok:
+		case run.Status == "completed":
+			st.last[wf.ID] = workflowCI(run)
+		default:
+			// in flight: reach back so it's recorded when it finishes
+			if t := maxTime(run.CreatedAt, now.Add(-maxWatermarkLag)); t.Before(st.watermark) {
+				st.watermark = t
 			}
-			continue
 		}
-		st.last[wf.ID] = workflowCI(run)
 	}
-	return st
+	return errors.Join(errs...)
 }
 
 // names maps workflow ID to the workflow's own name. A run's name can't be
 // used for the label: Dependabot's runs carry a per-run title there
 // ("npm_and_yarn in / - Update #123"), a new series each run.
-func (f *Feed) advance(ctx context.Context, client Client, repo string, st *repoState, names map[int64]string, now time.Time) {
+func (f *Feed) advance(ctx context.Context, client Client, repo string, st *repoState, names map[int64]string, now time.Time) error {
 	runs, err := client.RunsCreatedSince(ctx, repo, st.watermark)
 	if err != nil {
-		return
+		return err
 	}
 
+	var errs []error
 	// pinned: oldest run still to be processed; newest: latest run listed
 	var pinned, newest time.Time
 	pin := func(t time.Time) {
@@ -177,6 +187,7 @@ func (f *Feed) advance(ctx context.Context, client Client, repo string, st *repo
 		if r.UpdatedAt.After(f.start) {
 			jobs, err := client.RunJobs(ctx, repo, r.ID)
 			if err != nil {
+				errs = append(errs, err)
 				pin(r.CreatedAt)
 				continue
 			}
@@ -200,6 +211,7 @@ func (f *Feed) advance(ctx context.Context, client Client, repo string, st *repo
 		// inclusive: runs created in the same second are re-listed and deduped
 		st.watermark = newest
 	}
+	return errors.Join(errs...)
 }
 
 func (f *Feed) observe(repo, workflow string, jobs []github.Job, now time.Time) {

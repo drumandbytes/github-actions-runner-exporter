@@ -38,18 +38,18 @@ func main() {
 
 	feed := orgstats.NewFeed()
 	orgFetcher := fetch.New(func(ctx context.Context) (orgstats.Summary, error) {
-		return orgstats.Build(ctx, client, feed)
+		return orgstats.Build(ctx, client, feed, log)
 	}, cfg.OrgCacheTTL, cfg.OrgCacheMaxStale, log)
 
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(collector.NewAPIRequests(client.RequestCounts))
-	registry.MustRegister(collector.New(cfg.GitHubOrg, runnerFetcher, orgFetcher, client.RateLimits, cfg.RunnerCacheTTL, cfg.OrgCacheTTL), feed)
+	registry.MustRegister(collector.New(cfg.GitHubOrg, runnerFetcher, orgFetcher, client.RateLimits, cfg.RunnerCacheTTL, cfg.RunnerCacheMaxStale, cfg.OrgCacheTTL, cfg.OrgCacheMaxStale), feed)
 
 	if len(cfg.AdoptionRepos) > 0 {
 		adoptionFetcher := fetch.New(func(ctx context.Context) (adoption.Summary, error) {
-			return adoption.Build(ctx, client, cfg.AdoptionRepos)
+			return adoption.Build(ctx, client, cfg.AdoptionRepos, log)
 		}, cfg.AdoptionCacheTTL, cfg.AdoptionCacheMaxStale, log)
-		registry.MustRegister(collector.NewAdoption(adoptionFetcher, cfg.AdoptionCacheTTL))
+		registry.MustRegister(collector.NewAdoption(adoptionFetcher, cfg.AdoptionCacheTTL, cfg.AdoptionCacheMaxStale))
 	}
 
 	mux := http.NewServeMux()

@@ -38,24 +38,25 @@ scrape.
 
 | Metric | Labels | Meaning |
 | --- | --- | --- |
-| `github_runners_up` | | 1 if the last runner-status poll succeeded, 0 if a stale cache is being served or the first poll is still running |
+| `github_runners_up` | | 1 if runner data is available. A failing poll keeps it at 1, on cached data, until the last success is older than `RUNNER_CACHE_MAX_STALE`; also 0 until the first poll succeeds |
 | `github_runner_up` | `runner`, `os` | 1 if the runner is registered and online, 0 if offline |
 | `github_runner_busy` | `runner`, `os` | 1 if the runner is currently executing a job, 0 if idle |
-| `github_org_up` | | 1 if the last org/repo stats poll succeeded, 0 if a stale cache is being served or the first poll is still running (about a minute after startup at ~25 repos) |
+| `github_org_up` | | Same for org/repo stats and `ORG_CACHE_MAX_STALE`; the first poll takes a while (about a minute after startup at ~25 repos) |
 | `github_org_info` | `org` | Always 1; the org this exporter watches. The dashboard reads it to link to github.com |
 | `github_org_repos` | `visibility` | Number of non-archived repos, by `public`/`private` |
 | `github_rate_limit_remaining` | | Remaining core API budget in the scarcest active window: the one that runs out first |
 | `github_rate_limit_limit` | | Total core API budget of that window |
 | `github_rate_limit_window_remaining` | `reset` | Remaining budget per active core window, labelled with its reset time. GitHub counts per region, so one token can have several windows at once, and which one a call counts against depends on the endpoint. A window's series disappears once it resets |
 | `github_api_requests_total` | `result` | GitHub API requests: `fresh` (a full 200) and `not_modified` (a 304 answered from the in-memory conditional-request cache). GitHub documents 304s as not counted against the rate limit, and that held when measured: 285 304s and 1 fresh request used 23 of the budget over 9 min. The budget is per account, so other tools using the same token (a shields.io authorization did, 72 per 9 min) show up in `github_rate_limit_remaining` too |
-| `github_repo_open_prs` | `repo` | Number of open pull requests |
+| `github_repo_open_prs` | `repo` | Number of open pull requests. Absent if the count can't be read |
 | `github_repo_ci_last_run_conclusion` | `repo`, `workflow`, `url`, `conclusion` | Always 1: an "info" metric. `conclusion` is GitHub's own string verbatim (`success`, `failure`, `cancelled`, `skipped`, `neutral`, `timed_out`, `action_required`, `stale`), not collapsed to pass/fail here: what counts as "actually broken" is a dashboard-level call. `url` links to the run on github.com. Absent if the workflow has never run |
 | `github_repo_ci_last_run_timestamp_seconds` | `repo`, `workflow` | Unix timestamp of that workflow's latest completed run |
 | `github_repo_ci_last_run_duration_seconds` | `repo`, `workflow` | Duration of that workflow's latest completed run, created → last update, so it includes queue time (the `github_job_*` histograms split the two) |
 | `github_job_queue_seconds` | `repo`, `workflow`, `job_name`, `runner`, `runner_label`, `conclusion` | Histogram: time each finished job waited for a runner (`created_at` → `started_at`) |
 | `github_job_run_seconds` | same as above | Histogram: time each finished job ran on its runner (`started_at` → `completed_at`) |
 | `github_workflow_runs_total` | `repo`, `workflow`, `conclusion` | Counter: completed workflow runs, once per run attempt |
-| `github_repo_dependabot_alerts_open` | `repo`, `severity` | Open Dependabot alerts by severity. Absent for a severity with zero open alerts |
+| `github_repo_dependabot_alerts_open` | `repo`, `severity` | Open Dependabot alerts by severity. Absent for a severity with zero open alerts, or if `github_repo_dependabot_ok` is 0 |
+| `github_repo_dependabot_ok` | `repo` | 1 if the repo's Dependabot alerts could be read, 0 if Dependabot is off, the token lacks access or the request failed |
 
 > **Renamed:** `github_org_repos_total` is now `github_org_repos` (it is a gauge, and `_total` is reserved for counters), and `github_release_asset_downloads` is now the counter `github_release_asset_downloads_total`. Update custom queries and re-import the dashboards.
 
@@ -75,8 +76,8 @@ Prometheus does.
   48h, so overlapping polls and re-runs never double-count. A re-run
   counts as another run; jobs it carries over unchanged aren't recorded twice.
 - **Restart:** starts from "now": nothing that finished before startup is
-  replayed. On startup one `LatestRunForWorkflow` call per active workflow
-  fills the `github_repo_ci_last_run_*` metrics.
+  replayed. One `LatestRunForWorkflow` call per active workflow, retried
+  until it succeeds, fills the `github_repo_ci_last_run_*` metrics.
 - Skipped jobs and jobs cancelled before a runner picked them up aren't
   recorded. The job's label is `job_name`, since Prometheus reserves `job`
   for the scrape job. `workflow` is the workflow's own name, never a run's
@@ -114,10 +115,10 @@ traffic; nothing is collected from the tracked project's users.
 
 | Metric | Labels | Meaning |
 | --- | --- | --- |
-| `github_adoption_up` | | 1 if the last poll succeeded, 0 if stale |
-| `github_repo_stars`, `_forks`, `_watchers`, `_open_issues` | `repo` | Counts; open issues exclude PRs |
+| `github_adoption_up` | | Same as `github_org_up`, for adoption stats and `ADOPTION_CACHE_MAX_STALE` |
+| `github_repo_stars`, `_forks`, `_watchers`, `_open_issues` | `repo` | Counts; open issues exclude PRs, and are absent if the PR count can't be read |
 | `github_release_asset_downloads_total` | `repo`, `tag`, `asset` | Cumulative `download_count` per release asset (drafts skipped). Chart with `increase()` |
-| `github_repo_traffic_ok` | `repo` | 0 if the token lacks push access, so the traffic metrics below are absent |
+| `github_repo_traffic_ok` | `repo` | 0 if traffic couldn't be read, usually because the token lacks push access; the traffic metrics below are then absent |
 | `github_repo_traffic_views_daily`, `_view_uniques_daily`, `_clones_daily`, `_clone_uniques_daily` | `repo`, `date` | One series per UTC day; today's is partial |
 | `github_repo_traffic_referrer_views`, `_referrer_uniques` | `repo`, `referrer` | Top 10 referrers, last 14 days |
 | `github_repo_traffic_path_views`, `_path_uniques` | `repo`, `path` | Top 10 content paths, last 14 days |
@@ -153,6 +154,8 @@ window it sees and alerts on the lowest.
 | `ADOPTION_CACHE_TTL` | `1h` | no; above `2h`, unchanged responses count against the rate limit again |
 | `ADOPTION_CACHE_MAX_STALE` | `3h` | |
 
+Durations use Go syntax (`30s`, `5m`, `1h30m`). The exporter exits at startup if one is invalid or not positive.
+
 ## Token permissions
 
 A fine-grained PAT needs:
@@ -183,7 +186,7 @@ images to GHCR with SLSA provenance attestation on push to `main`/tags.
 
 [`dashboards/github-actions-runner-exporter.json`](dashboards/github-actions-runner-exporter.json) covers every metric above:
 - runners online, offline and busy, with per-runner state timelines;
-- both exporter polls' health, so a stale cache is visible;
+- both exporter polls' health, so missing data is visible;
 - CI health per repo and workflow, open PRs, Dependabot alerts by severity and by repo, and the API rate limit; the PR and Dependabot panels link through to the lists on github.com;
 - CI history: average and p95 run time per job, queue time per runner pool and per runner, and workflow runs by conclusion.
 
@@ -202,8 +205,8 @@ Import it in Grafana (Dashboards → New → Import) by ID **[25832](https://gra
 | `GithubRunnerOffline` | a registered runner is offline for 10m | warning |
 | `GithubRunnersAllOffline` | every runner is offline for 5m | critical |
 | `GithubRunnersSaturated` | every online runner has been busy for 30m (jobs are likely queueing) | warning |
-| `GithubRunnerExporterStale` | the runner poll keeps failing (a stale cache is served) for 5m | warning |
-| `GithubOrgStatsStale` | the org stats poll keeps failing for 30m | warning |
+| `GithubRunnerExporterStale` | there has been no runner data for 5m, on top of `RUNNER_CACHE_MAX_STALE` | warning |
+| `GithubOrgStatsStale` | there has been no org data for 30m, on top of `ORG_CACHE_MAX_STALE` | warning |
 | `GithubApiRateLimitLow` | under 10% of the API rate limit is left for 10m | warning |
 | `GithubWorkflowFailing` | a workflow's latest run failed or timed out, for 1h | info |
 | `GithubDependabotCriticalAlerts` | a repo has open critical Dependabot alerts for 1h | warning |

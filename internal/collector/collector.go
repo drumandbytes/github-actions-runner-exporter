@@ -36,10 +36,16 @@ type Collector struct {
 	repoCILastRunAt         *prometheus.Desc
 	repoCIDuration          *prometheus.Desc
 	repoDependabot          *prometheus.Desc
+	repoDependabotOK        *prometheus.Desc
+}
+
+// upHelp says what up means: a failing poll keeps it at 1 until the cache is too old.
+func upHelp(domain string, maxStale time.Duration) string {
+	return fmt.Sprintf("Whether %s data is available (1). 0 until the first poll succeeds, and once the last successful poll is over %s old.", domain, maxStale)
 }
 
 // New builds the collector. The intervals only feed HELP text; polling is the Fetchers' job.
-func New(org string, runnerFetcher *fetch.Fetcher[runners.Summary], orgFetcher *fetch.Fetcher[orgstats.Summary], rateLimits func() map[time.Time]github.RateLimit, runnerCacheTTL, orgCacheTTL time.Duration) *Collector {
+func New(org string, runnerFetcher *fetch.Fetcher[runners.Summary], orgFetcher *fetch.Fetcher[orgstats.Summary], rateLimits func() map[time.Time]github.RateLimit, runnerCacheTTL, runnerMaxStale, orgCacheTTL, orgMaxStale time.Duration) *Collector {
 	runnerNote := fmt.Sprintf(" Polled every %s.", runnerCacheTTL)
 	orgNote := fmt.Sprintf(" Polled every %s - not real-time by design, see internal/orgstats.", orgCacheTTL)
 	desc := func(subsystem, name, help string, labels []string) *prometheus.Desc {
@@ -53,14 +59,14 @@ func New(org string, runnerFetcher *fetch.Fetcher[runners.Summary], orgFetcher *
 		rateLimitFn:   rateLimits,
 
 		runnersUp: desc("runners", "up",
-			"Whether the last scrape of the runners API succeeded (1) or a stale cache is being served (0)."+runnerNote, nil),
+			upHelp("runner", runnerMaxStale)+runnerNote, nil),
 		runnerUp: desc("runner", "up",
 			"Whether the self-hosted runner is registered and online (1) or offline (0)."+runnerNote, []string{"runner", "os"}),
 		runnerBusy: desc("runner", "busy",
 			"Whether the runner is currently executing a job (1) or idle (0)."+runnerNote, []string{"runner", "os"}),
 
 		orgUp: desc("org", "up",
-			"Whether the last scrape of the org/repo stats succeeded (1) or a stale cache is being served (0)."+orgNote, nil),
+			upHelp("org/repo", orgMaxStale)+orgNote, nil),
 		// lets dashboards build github.com links without a hand-set variable
 		orgInfo: desc("org", "info",
 			"Always 1; the GitHub org this exporter watches is in the org label.", []string{"org"}),
@@ -74,7 +80,7 @@ func New(org string, runnerFetcher *fetch.Fetcher[runners.Summary], orgFetcher *
 			"Remaining budget per core rate-limit window. GitHub counts per region, so a token can have several windows at once; github_rate_limit_remaining is the lowest.", []string{"reset"}),
 
 		repoOpenPRs: desc("repo", "open_prs",
-			"Number of open pull requests."+orgNote, []string{"repo"}),
+			"Number of open pull requests. Absent if the count can't be read."+orgNote, []string{"repo"}),
 		// info metric, always 1. conclusion is GitHub's raw string: what counts as
 		// broken is the dashboard's call. Absent if the workflow never ran.
 		repoCILastRunConclusion: desc("repo", "ci_last_run_conclusion",
@@ -84,7 +90,9 @@ func New(org string, runnerFetcher *fetch.Fetcher[runners.Summary], orgFetcher *
 		repoCIDuration: desc("repo", "ci_last_run_duration_seconds",
 			"Duration of this workflow's latest completed run, created to last update, so queue time included; see github_job_run_seconds for run time alone."+orgNote, []string{"repo", "workflow"}),
 		repoDependabot: desc("repo", "dependabot_alerts_open",
-			"Open Dependabot alerts by severity. Absent for a severity with zero open alerts."+orgNote, []string{"repo", "severity"}),
+			"Open Dependabot alerts by severity. Absent for a severity with zero open alerts, or if github_repo_dependabot_ok is 0."+orgNote, []string{"repo", "severity"}),
+		repoDependabotOK: desc("repo", "dependabot_ok",
+			"Whether the repo's Dependabot alerts could be read (1); 0 if Dependabot is off, the token lacks access or the request failed."+orgNote, []string{"repo"}),
 	}
 }
 
@@ -95,7 +103,7 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
 		c.runnersUp, c.runnerUp, c.runnerBusy,
 		c.orgInfo, c.orgUp, c.reposTotal, c.rateLimit, c.rateLimitCap, c.rateWindow,
-		c.repoOpenPRs, c.repoCILastRunConclusion, c.repoCILastRunAt, c.repoCIDuration, c.repoDependabot,
+		c.repoOpenPRs, c.repoCILastRunConclusion, c.repoCILastRunAt, c.repoCIDuration, c.repoDependabot, c.repoDependabotOK,
 	} {
 		ch <- d
 	}
@@ -157,7 +165,9 @@ func (c *Collector) collectOrgStats(ch chan<- prometheus.Metric) {
 	for _, r := range s.Repos {
 		visibilityCounts[r.Visibility]++
 
-		ch <- prometheus.MustNewConstMetric(c.repoOpenPRs, prometheus.GaugeValue, float64(r.OpenPRs), r.Name)
+		if r.OpenPRsOK {
+			ch <- prometheus.MustNewConstMetric(c.repoOpenPRs, prometheus.GaugeValue, float64(r.OpenPRs), r.Name)
+		}
 
 		for _, wf := range r.Workflows {
 			if !wf.HasRun {
@@ -168,6 +178,11 @@ func (c *Collector) collectOrgStats(ch chan<- prometheus.Metric) {
 			ch <- prometheus.MustNewConstMetric(c.repoCIDuration, prometheus.GaugeValue, wf.LastRunDurationSec, r.Name, wf.Name)
 		}
 
+		dependabotOK := 0.0
+		if r.DependabotOK {
+			dependabotOK = 1
+		}
+		ch <- prometheus.MustNewConstMetric(c.repoDependabotOK, prometheus.GaugeValue, dependabotOK, r.Name)
 		for severity, count := range r.DependabotAlertsBySeverity {
 			ch <- prometheus.MustNewConstMetric(c.repoDependabot, prometheus.GaugeValue, float64(count), r.Name, severity)
 		}
