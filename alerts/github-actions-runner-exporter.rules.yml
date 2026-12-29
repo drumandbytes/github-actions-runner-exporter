@@ -38,8 +38,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: Runner status is stale
-          description: The exporter's last runner poll failed and a cached result is being served. Check the token and GitHub API reachability.
+          summary: Runner status is unavailable
+          description: Runner polls have failed for longer than RUNNER_CACHE_MAX_STALE, so runner metrics are missing. Check the token and GitHub API reachability.
 
       - alert: GithubOrgStatsStale
         expr: max(github_org_up) == 0
@@ -47,8 +47,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: Org and repo stats are stale
-          description: The org stats poll keeps failing; CI, PR and Dependabot metrics are no longer updating.
+          summary: Org and repo stats are unavailable
+          description: Org polls have failed for longer than ORG_CACHE_MAX_STALE, so CI, PR and Dependabot metrics are missing.
 
       - alert: GithubApiRateLimitLow
         expr: max(github_rate_limit_remaining) / max(github_rate_limit_limit) < 0.10

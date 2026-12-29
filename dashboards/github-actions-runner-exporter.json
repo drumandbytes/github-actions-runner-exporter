@@ -342,7 +342,7 @@
     {
       "type": "stat",
       "title": "Runner poll",
-      "description": "0 means the exporter is serving a stale cache",
+      "description": "0 means there is no runner data: polls have failed for longer than RUNNER_CACHE_MAX_STALE",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -413,7 +413,7 @@
     {
       "type": "stat",
       "title": "Org stats poll",
-      "description": "0 means org/repo stats are from a stale cache",
+      "description": "0 means there is no org/repo data: the first poll has not finished, or polls have failed for longer than ORG_CACHE_MAX_STALE",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -849,7 +849,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Open alerts per repo and severity. Click a repo to open its Dependabot alerts on GitHub.",
+      "description": "Open alerts per repo and severity. 1 under unreadable means the alerts could not be read. Click a repo to open its Dependabot alerts on GitHub.",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -858,7 +858,7 @@
       },
       "targets": [
         {
-          "expr": "max by (repo, severity) (github_repo_dependabot_alerts_open)",
+          "expr": "max by (repo, severity) (github_repo_dependabot_alerts_open) or label_replace((max by (repo) (github_repo_dependabot_ok) == 0) + 1, \"severity\", \"unreadable\", \"\", \"\")",
           "format": "table",
           "instant": true,
           "range": false,

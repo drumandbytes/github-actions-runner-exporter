@@ -4,6 +4,7 @@ package orgstats
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/github"
@@ -27,18 +28,19 @@ type RepoStats struct {
 	Name       string
 	Visibility string // "public" | "private"
 
-	OpenPRs int
+	OpenPRs   int
+	OpenPRsOK bool // false: the count couldn't be read, OpenPRs means nothing
 
 	// active workflows only: a disabled one's last run means nothing
 	Workflows []WorkflowCI
 
 	// severity -> open count; absent severities have no key
 	DependabotAlertsBySeverity map[string]int
+	DependabotOK               bool // false: alerts couldn't be read (or Dependabot is off)
 }
 
 type Summary struct {
-	GeneratedAt time.Time
-	Repos       []RepoStats
+	Repos []RepoStats
 }
 
 // Client is the subset of *github.Client this package calls; tests fake it.
@@ -52,13 +54,13 @@ type Client interface {
 	RunJobs(ctx context.Context, repo string, runID int64) ([]github.Job, error)
 }
 
-func Build(ctx context.Context, client Client, feed *Feed) (Summary, error) {
+func Build(ctx context.Context, client Client, feed *Feed, log *slog.Logger) (Summary, error) {
 	repos, err := client.Repos(ctx)
 	if err != nil {
 		return Summary{}, err
 	}
 
-	s := Summary{GeneratedAt: time.Now()}
+	var s Summary
 	for _, r := range repos {
 		if r.Archived {
 			continue
@@ -71,23 +73,32 @@ func Build(ctx context.Context, client Client, feed *Feed) (Summary, error) {
 			stats.Visibility = "public"
 		}
 
-		// per-repo errors are swallowed: one repo the token can't see (or with
-		// Dependabot off, 404) mustn't blank the rest of the scrape
-		if n, err := client.OpenPRCount(ctx, r.Name); err == nil {
-			stats.OpenPRs = n
+		// one repo the token can't see (or with Dependabot off) mustn't blank
+		// the rest of the scrape
+		if n, err := client.OpenPRCount(ctx, r.Name); err != nil {
+			log.Warn("reading open PRs failed", "repo", r.Name, "error", err)
+		} else {
+			stats.OpenPRs, stats.OpenPRsOK = n, true
 		}
 
-		if workflows, err := client.Workflows(ctx, r.Name); err == nil {
+		if workflows, err := client.Workflows(ctx, r.Name); err != nil {
+			log.Warn("listing workflows failed", "repo", r.Name, "error", err)
+		} else {
 			var active []github.Workflow
 			for _, wf := range workflows {
 				if wf.State == "active" {
 					active = append(active, wf)
 				}
 			}
-			stats.Workflows = feed.Poll(ctx, client, r.Name, active)
+			if stats.Workflows, err = feed.Poll(ctx, client, r.Name, active); err != nil {
+				log.Warn("polling workflow runs failed, will retry", "repo", r.Name, "error", err)
+			}
 		}
 
-		if alerts, err := client.DependabotAlerts(ctx, r.Name); err == nil && len(alerts) > 0 {
+		if alerts, err := client.DependabotAlerts(ctx, r.Name); err != nil {
+			log.Warn("reading Dependabot alerts failed", "repo", r.Name, "error", err)
+		} else {
+			stats.DependabotOK = true
 			stats.DependabotAlertsBySeverity = map[string]int{}
 			for _, a := range alerts {
 				stats.DependabotAlertsBySeverity[a.SecurityAdvisory.Severity]++

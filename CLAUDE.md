@@ -26,7 +26,7 @@ depending on which TTL "wins".
   deliberate: it's one request regardless of how many open PRs a repo has,
   and stays on the *core* rate limit rather than the separately-throttled
   Search API. `RunsCreatedSince` and `RunJobs` follow `Link: rel="next"`
-  pagination; `LatestRunForWorkflow` is only used for the startup bootstrap.
+  pagination; `LatestRunForWorkflow` is only used to seed the last-run snapshot.
 - `internal/fetch`: generic `Fetcher[T]`, the caching layer both domains
   share. Each Fetcher polls on its own timer (the domain's TTL), not on
   scrape, so `Get` never blocks: it serves the latest result, an error
@@ -34,11 +34,12 @@ depending on which TTL "wins".
   specifically because this logic would otherwise be copy-pasted per domain.
 - `internal/runners`, `internal/orgstats`: `Build` functions that turn
   the client's raw responses into each domain's `Summary`. `orgstats.Build`
-  swallows per-repo call failures deliberately (one repo the token can't
+  logs per-repo call failures and carries on (one repo the token can't
   see, or with Dependabot disabled, shouldn't blank out every other
-  repo's data), but propagates a failure of `Repos` itself, since nothing else can
+  repo's data). A failed read is reported as missing, never as zero
+  (`OpenPRsOK`, `DependabotOK`). It propagates a failure of `Repos` itself, since nothing else can
   proceed without it.
-- `internal/adoption`: opt-in (`ADOPTION_REPOS`, names and/or `public` = every public non-archived non-fork org repo, expanded on each poll from `Client.Repos`) third domain on its own Fetcher (default 1h): stars/forks/watchers, release asset `download_count`, and the 14-day traffic API as per-UTC-day series so Prometheus keeps the history GitHub drops. A 403 on traffic (token lacks Administration read) only sets `github_repo_traffic_ok` 0; it never fails the poll. Registered separately (`collector.Adoption`).
+- `internal/adoption`: opt-in (`ADOPTION_REPOS`, names and/or `public` = every public non-archived non-fork org repo, expanded on each poll from `Client.Repos`) third domain on its own Fetcher (default 1h): stars/forks/watchers, release asset `download_count`, and the 14-day traffic API as per-UTC-day series so Prometheus keeps the history GitHub drops. A 403 on traffic (token lacks Administration read) only sets `github_repo_traffic_ok` 0; it never fails the poll. A repo that returns 404 is skipped; any other failure to read a repo's info or releases fails the poll, so the cached data stays up. Registered separately (`collector.Adoption`).
 - `internal/collector`: adapts the runner and org `Summary` types into Prometheus
   metrics for `/metrics`, on one shared `prometheus.Collector`.
 - `internal/config`: env var parsing (see README's Configuration table).
@@ -50,7 +51,7 @@ completed run; every finished job is observed once into the
 `github_job_*` histograms, and Prometheus is the history store. The feed
 also keeps the per-active-workflow `github_repo_ci_last_run_*` snapshot
 (a failing workflow mustn't hide behind a later green one in the same
-repo), seeded at startup with one `LatestRunForWorkflow` per workflow.
+repo), seeded with one `LatestRunForWorkflow` per workflow, retried until it succeeds.
 The watermark is pinned by the oldest in-progress run (capped at 24h);
 don't add `status=completed` to the runs query, or a slow run created
 before a faster one gets skipped forever. Dedupe is by (run ID, attempt)

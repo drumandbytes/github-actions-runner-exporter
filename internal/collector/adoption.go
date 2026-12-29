@@ -21,7 +21,7 @@ type Adoption struct {
 	refViews, refUniques, pathViews, pathUniques      *prometheus.Desc
 }
 
-func NewAdoption(f *fetch.Fetcher[adoption.Summary], ttl time.Duration) *Adoption {
+func NewAdoption(f *fetch.Fetcher[adoption.Summary], ttl, maxStale time.Duration) *Adoption {
 	note := fmt.Sprintf(" Polled every %s.", ttl)
 	d := func(subsystem, name, help string, labels ...string) *prometheus.Desc {
 		return prometheus.NewDesc(prometheus.BuildFQName(namespace, subsystem, name), help+note, labels, nil)
@@ -29,16 +29,16 @@ func NewAdoption(f *fetch.Fetcher[adoption.Summary], ttl time.Duration) *Adoptio
 	const window = " Rolling 14-day window on GitHub's side; the series persist in Prometheus after it rolls off."
 	return &Adoption{
 		fetcher: f,
-		up:      d("adoption", "up", "Whether the last adoption poll succeeded (1) or a stale cache is being served (0)."),
+		up:      d("adoption", "up", upHelp("adoption", maxStale)),
 
 		stars:      d("repo", "stars", "Stargazers.", "repo"),
 		forks:      d("repo", "forks", "Forks.", "repo"),
 		watchers:   d("repo", "watchers", "Watchers (subscribers).", "repo"),
-		openIssues: d("repo", "open_issues", "Open issues, excluding pull requests.", "repo"),
+		openIssues: d("repo", "open_issues", "Open issues, excluding pull requests. Absent if the pull request count can't be read.", "repo"),
 		downloads: d("release", "asset_downloads_total", "Cumulative download count of a release asset. Chart with increase(), not raw.",
 			"repo", "tag", "asset"),
 
-		trafficOK: d("repo", "traffic_ok", "Whether the traffic API answered (1) or the token lacks push access (0).", "repo"),
+		trafficOK: d("repo", "traffic_ok", "Whether the traffic API answered (1); 0 usually means the token lacks push access.", "repo"),
 		viewsDaily: d("repo", "traffic_views_daily", "Page views for one UTC day. Today's date is partial."+window,
 			"repo", "date"),
 		viewsUniquesDaily: d("repo", "traffic_view_uniques_daily", "Unique visitors for one UTC day."+window, "repo", "date"),
@@ -77,7 +77,9 @@ func (a *Adoption) Collect(ch chan<- prometheus.Metric) {
 		g(a.stars, float64(r.Stars), r.Name)
 		g(a.forks, float64(r.Forks), r.Name)
 		g(a.watchers, float64(r.Watchers), r.Name)
-		g(a.openIssues, float64(r.OpenIssues), r.Name)
+		if r.OpenIssuesOK {
+			g(a.openIssues, float64(r.OpenIssues), r.Name)
+		}
 		for _, x := range r.Downloads {
 			ch <- prometheus.MustNewConstMetric(a.downloads, prometheus.CounterValue, float64(x.Count), r.Name, x.Tag, x.Asset)
 		}

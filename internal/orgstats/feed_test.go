@@ -3,6 +3,7 @@ package orgstats
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -15,11 +16,13 @@ import (
 var t0 = time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 
 type fakeClient struct {
-	latest   map[int64]github.WorkflowRun
-	runs     []github.WorkflowRun
-	jobs     map[int64][]github.Job
-	jobsErr  error
-	reposErr error
+	latest    map[int64]github.WorkflowRun
+	runs      []github.WorkflowRun
+	jobs      map[int64][]github.Job
+	jobsErr   error
+	reposErr  error
+	latestErr error
+	statsErr  error
 
 	sinces   []time.Time
 	jobCalls int
@@ -29,17 +32,17 @@ func (c *fakeClient) Repos(context.Context) ([]github.Repo, error) {
 	return []github.Repo{{Name: "repo"}, {Name: "old", Archived: true}}, c.reposErr
 }
 func (c *fakeClient) OpenPRCount(context.Context, string) (int, error) {
-	return 0, errors.New("forbidden")
+	return 4, c.statsErr
 }
 func (c *fakeClient) Workflows(context.Context, string) ([]github.Workflow, error) {
 	return []github.Workflow{{ID: 10, Name: "CI", State: "active"}, {ID: 11, Name: "Old", State: "disabled_manually"}}, nil
 }
 func (c *fakeClient) DependabotAlerts(context.Context, string) ([]github.DependabotAlert, error) {
-	return nil, errors.New("disabled")
+	return nil, c.statsErr
 }
 func (c *fakeClient) LatestRunForWorkflow(_ context.Context, _ string, id int64) (github.WorkflowRun, bool, error) {
 	r, ok := c.latest[id]
-	return r, ok, nil
+	return r, ok && c.latestErr == nil, c.latestErr
 }
 func (c *fakeClient) RunsCreatedSince(_ context.Context, _ string, since time.Time) ([]github.WorkflowRun, error) {
 	c.sinces = append(c.sinces, since)
@@ -79,7 +82,7 @@ func TestBootstrapSeedsLastRunWithoutObserving(t *testing.T) {
 	c.runs = []github.WorkflowRun{c.latest[10]}
 	f := newFeed((&clock{t0}).now)
 
-	got := f.Poll(context.Background(), c, "repo", ciActive)
+	got, _ := f.Poll(context.Background(), c, "repo", ciActive)
 	if len(got) != 1 || !got[0].HasRun || got[0].Name != "CI" || got[0].LastRunDurationSec != 300 {
 		t.Fatalf("last runs = %+v", got)
 	}
@@ -98,16 +101,29 @@ func TestBootstrapReachesBackForInFlightRun(t *testing.T) {
 	clk := &clock{t0}
 	f := newFeed(clk.now)
 
-	if got := f.Poll(context.Background(), c, "repo", ciActive); got[0].HasRun {
+	if got, _ := f.Poll(context.Background(), c, "repo", ciActive); got[0].HasRun {
 		t.Fatalf("in-flight run reported as last run: %+v", got)
 	}
 	c.runs[0].Status, c.runs[0].Conclusion, c.runs[0].UpdatedAt = "completed", "success", t0.Add(time.Minute)
 	clk.t = t0.Add(5 * time.Minute)
-	if got := f.Poll(context.Background(), c, "repo", ciActive); !got[0].HasRun {
+	if got, _ := f.Poll(context.Background(), c, "repo", ciActive); !got[0].HasRun {
 		t.Fatal("completed run not picked up")
 	}
 	if n := testutil.ToFloat64(f.runs.WithLabelValues("repo", "CI", "success")); n != 1 {
 		t.Fatalf("runs_total = %v", n)
+	}
+}
+
+func TestFailedSeedIsRetried(t *testing.T) {
+	c := &fakeClient{latest: map[int64]github.WorkflowRun{10: run(1, 1, "completed", t0.Add(-time.Hour))}, latestErr: errors.New("502")}
+	f := newFeed((&clock{t0}).now)
+
+	if got, err := f.Poll(context.Background(), c, "repo", ciActive); err == nil || got[0].HasRun {
+		t.Fatalf("got %+v, %v; want an error and no last run", got, err)
+	}
+	c.latestErr = nil
+	if got, err := f.Poll(context.Background(), c, "repo", ciActive); err != nil || !got[0].HasRun {
+		t.Fatalf("got %+v, %v; want the last run", got, err)
 	}
 }
 
@@ -236,18 +252,21 @@ func TestObserveLabels(t *testing.T) {
 }
 
 func TestBuild(t *testing.T) {
-	c := &fakeClient{latest: map[int64]github.WorkflowRun{10: run(1, 1, "completed", t0.Add(-time.Hour))}}
-	s, err := Build(context.Background(), c, newFeed((&clock{t0}).now))
+	c := &fakeClient{latest: map[int64]github.WorkflowRun{10: run(1, 1, "completed", t0.Add(-time.Hour))}, statsErr: errors.New("403")}
+	s, err := Build(context.Background(), c, newFeed((&clock{t0}).now), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// archived repo dropped, disabled workflow dropped, per-repo errors swallowed
+	// archived repo dropped, disabled workflow dropped, per-repo errors not fatal
 	if len(s.Repos) != 1 || len(s.Repos[0].Workflows) != 1 || !s.Repos[0].Workflows[0].HasRun {
 		t.Fatalf("summary = %+v", s)
 	}
+	if s.Repos[0].OpenPRsOK || s.Repos[0].DependabotOK {
+		t.Fatalf("failed reads reported as real values: %+v", s.Repos[0])
+	}
 
 	c.reposErr = errors.New("401")
-	if _, err := Build(context.Background(), c, NewFeed()); err == nil {
+	if _, err := Build(context.Background(), c, NewFeed(), slog.New(slog.DiscardHandler)); err == nil {
 		t.Fatal("Repos error not propagated")
 	}
 }

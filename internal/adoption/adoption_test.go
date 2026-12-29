@@ -3,6 +3,7 @@ package adoption
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
 	"testing"
 	"time"
@@ -10,17 +11,21 @@ import (
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/github"
 )
 
+var discard = slog.New(slog.DiscardHandler)
+
 type fake struct {
 	trafficErr error
 	repos      []github.Repo
+	infoErr    map[string]error
+	prErr      error
 }
 
 func (f fake) Repos(context.Context) ([]github.Repo, error) { return f.repos, nil }
 
-func (fake) RepoInfo(context.Context, string) (github.RepoInfo, error) {
-	return github.RepoInfo{Stars: 5, Forks: 1, Watchers: 2, OpenIssuesAndPRs: 4}, nil
+func (f fake) RepoInfo(_ context.Context, repo string) (github.RepoInfo, error) {
+	return github.RepoInfo{Stars: 5, Forks: 1, Watchers: 2, OpenIssuesAndPRs: 4}, f.infoErr[repo]
 }
-func (fake) OpenPRCount(context.Context, string) (int, error) { return 3, nil }
+func (f fake) OpenPRCount(context.Context, string) (int, error) { return 3, f.prErr }
 func (fake) Releases(context.Context, string) ([]github.Release, error) {
 	return []github.Release{
 		{TagName: "v1", Assets: []github.ReleaseAsset{{Name: "a.tgz", DownloadCount: 7}}},
@@ -37,12 +42,12 @@ func (fake) TrafficReferrers(context.Context, string) ([]github.Referrer, error)
 func (fake) TrafficPaths(context.Context, string) ([]github.PopularPath, error) { return nil, nil }
 
 func TestBuild(t *testing.T) {
-	s, err := Build(context.Background(), fake{}, []string{"delistd"})
+	s, err := Build(context.Background(), fake{}, []string{"delistd"}, discard)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := s.Repos[0]
-	if r.OpenIssues != 1 || r.Stars != 5 {
+	if !r.OpenIssuesOK || r.OpenIssues != 1 || r.Stars != 5 {
 		t.Fatalf("stats = %+v", r)
 	}
 	if len(r.Downloads) != 1 || r.Downloads[0].Tag != "v1" {
@@ -54,7 +59,7 @@ func TestBuild(t *testing.T) {
 }
 
 func TestBuildTrafficForbidden(t *testing.T) {
-	s, err := Build(context.Background(), fake{trafficErr: errors.New("HTTP 403")}, []string{"delistd"})
+	s, err := Build(context.Background(), fake{trafficErr: errors.New("HTTP 403")}, []string{"delistd"}, discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +92,31 @@ func TestAllPublicMixesWithNamesWithoutDuplicates(t *testing.T) {
 
 func TestBuildWithAllPublicCoversEachRepo(t *testing.T) {
 	f := fake{repos: []github.Repo{{Name: "a"}, {Name: "b"}}}
-	s, err := Build(context.Background(), f, []string{"public"})
+	s, err := Build(context.Background(), f, []string{"public"}, discard)
 	if err != nil || len(s.Repos) != 2 || s.Repos[1].Name != "b" {
 		t.Fatalf("%+v, %v", s.Repos, err)
+	}
+}
+
+func TestBuildSkipsOnlyMissingRepos(t *testing.T) {
+	ctx, names := context.Background(), []string{"gone", "ok"}
+	gone := map[string]error{"gone": github.ErrNotFound}
+
+	s, err := Build(ctx, fake{infoErr: gone}, names, discard)
+	if err != nil || len(s.Repos) != 1 || s.Repos[0].Name != "ok" {
+		t.Fatalf("one 404: %+v, %v", s.Repos, err)
+	}
+	if _, err := Build(ctx, fake{infoErr: gone}, names[:1], discard); err == nil {
+		t.Fatal("every repo missing should fail the poll")
+	}
+	if _, err := Build(ctx, fake{infoErr: map[string]error{"gone": errors.New("HTTP 502")}}, names, discard); err == nil {
+		t.Fatal("a 502 should fail the poll so cached data stays up")
+	}
+}
+
+func TestBuildOpenIssuesNeedPRCount(t *testing.T) {
+	s, err := Build(context.Background(), fake{prErr: errors.New("HTTP 403")}, []string{"a"}, discard)
+	if err != nil || s.Repos[0].OpenIssuesOK {
+		t.Fatalf("%+v, %v; want open issues marked unreadable", s.Repos, err)
 	}
 }
