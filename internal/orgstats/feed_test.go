@@ -132,7 +132,7 @@ func TestWatermark(t *testing.T) {
 	c := &fakeClient{jobs: map[int64][]github.Job{}}
 	f := newFeed(clk.now)
 	poll := func() time.Time {
-		f.Poll(context.Background(), c, "repo", ciActive)
+		_, _ = f.Poll(context.Background(), c, "repo", ciActive)
 		return c.sinces[len(c.sinces)-1]
 	}
 
@@ -171,9 +171,9 @@ func TestJobsErrorIsRetried(t *testing.T) {
 	c := &fakeClient{runs: []github.WorkflowRun{r}, jobs: map[int64][]github.Job{1: {job(100, r.CreatedAt)}}, jobsErr: errors.New("502")}
 	f := newFeed(clk.now)
 
-	f.Poll(context.Background(), c, "repo", ciActive)
+	_, _ = f.Poll(context.Background(), c, "repo", ciActive)
 	c.jobsErr = nil
-	f.Poll(context.Background(), c, "repo", ciActive)
+	_, _ = f.Poll(context.Background(), c, "repo", ciActive)
 	if !c.sinces[1].Equal(r.CreatedAt) || c.jobCalls != 2 {
 		t.Fatalf("watermark %v, %d jobs calls: failed run not retried", c.sinces[1], c.jobCalls)
 	}
@@ -189,7 +189,7 @@ func TestDedupe(t *testing.T) {
 	f := newFeed(clk.now)
 
 	for range 3 { // overlapping polls re-list the same run
-		f.Poll(context.Background(), c, "repo", ciActive)
+		_, _ = f.Poll(context.Background(), c, "repo", ciActive)
 	}
 	if c.jobCalls != 1 {
 		t.Fatalf("jobs calls = %d, want 1", c.jobCalls)
@@ -199,7 +199,7 @@ func TestDedupe(t *testing.T) {
 	c.runs[0].RunAttempt = 2
 	c.runs[0].UpdatedAt = t0.Add(time.Hour)
 	c.jobs[1] = []github.Job{job(100, r.CreatedAt), job(102, r.CreatedAt)}
-	f.Poll(context.Background(), c, "repo", ciActive)
+	_, _ = f.Poll(context.Background(), c, "repo", ciActive)
 
 	if n := testutil.ToFloat64(f.runs.WithLabelValues("repo", "CI", "success")); n != 2 {
 		t.Fatalf("runs_total = %v, want one per attempt", n)
@@ -240,7 +240,7 @@ func TestObserveLabels(t *testing.T) {
 	c := &fakeClient{runs: []github.WorkflowRun{r}, jobs: map[int64][]github.Job{1: {hosted, skipped, unassigned}}}
 	f := newFeed(clk.now)
 
-	f.Poll(context.Background(), c, "repo", ciActive)
+	_, _ = f.Poll(context.Background(), c, "repo", ciActive)
 	if n := testutil.CollectAndCount(f, "github_job_queue_seconds"); n != 1 {
 		t.Fatalf("queue series = %d, want only the hosted job", n)
 	}
@@ -277,7 +277,7 @@ func TestWorkflowLabelFromWorkflowList(t *testing.T) {
 	c := &fakeClient{runs: []github.WorkflowRun{r}, jobs: map[int64][]github.Job{1: {job(100, r.CreatedAt)}}}
 	f := newFeed((&clock{t0}).now)
 
-	f.Poll(context.Background(), c, "repo", []github.Workflow{{ID: 10, Name: "Dependabot Updates", State: "active"}})
+	_, _ = f.Poll(context.Background(), c, "repo", []github.Workflow{{ID: 10, Name: "Dependabot Updates", State: "active"}})
 	if n := testutil.ToFloat64(f.runs.WithLabelValues("repo", "Dependabot Updates", "success")); n != 1 {
 		t.Fatalf("runs_total{workflow=\"Dependabot Updates\"} = %v, want 1", n)
 	}
