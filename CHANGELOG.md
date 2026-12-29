@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.1](https://github.com/drumandbytes/github-actions-runner-exporter/compare/v1.9.0...v1.9.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* drop cached GitHub responses nobody asks for again ([a977603](https://github.com/drumandbytes/github-actions-runner-exporter/commit/a9776038944a9c9475f0b93374fd569333c2d878))
+
 ## [1.9.0](https://github.com/drumandbytes/github-actions-runner-exporter/compare/v1.8.1...v1.9.0) (2026-11-19)
 
 
