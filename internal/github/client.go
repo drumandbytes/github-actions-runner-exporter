@@ -47,12 +47,16 @@ type cachedResponse struct {
 	etag string
 	link string
 	body []byte
+	used time.Time
 }
 
 const (
 	// a page this large is passed through uncached rather than held in memory
 	maxCachedBody    = 2 << 20
 	maxCachedEntries = 4096
+	// Run and job lists get a new URL per run and are never asked for again.
+	// Longer than the slowest poll (adoption, 1h), or its responses never get a 304.
+	cacheIdleTTL = 2 * time.Hour
 )
 
 func NewClient(org, token string, timeout time.Duration) *Client {
@@ -80,6 +84,10 @@ func (c *Client) request(ctx context.Context, url string) (*http.Response, error
 
 	c.mu.Lock()
 	cached, have := c.cache[url]
+	if have {
+		cached.used = c.now()
+		c.cache[url] = cached
+	}
 	c.mu.Unlock()
 	if have {
 		req.Header.Set("If-None-Match", cached.etag)
@@ -121,13 +129,19 @@ func (c *Client) request(ctx context.Context, url string) (*http.Response, error
 		if c.cache == nil {
 			c.cache = map[string]cachedResponse{}
 		}
+		now := c.now()
+		for k, v := range c.cache {
+			if now.Sub(v.used) > cacheIdleTTL {
+				delete(c.cache, k)
+			}
+		}
 		if _, known := c.cache[url]; !known && len(c.cache) >= maxCachedEntries {
 			for k := range c.cache { // full: drop one, any one
 				delete(c.cache, k)
 				break
 			}
 		}
-		c.cache[url] = cachedResponse{etag: resp.Header.Get("ETag"), link: resp.Header.Get("Link"), body: body}
+		c.cache[url] = cachedResponse{etag: resp.Header.Get("ETag"), link: resp.Header.Get("Link"), body: body, used: now}
 		c.mu.Unlock()
 	}
 	return resp, nil
