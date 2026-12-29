@@ -819,7 +819,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (date) (max_over_time(github_repo_traffic_views_daily{repo=~\"$repo\"}[$__range]))",
+          "expr": "sum by (date) (max by (repo, date) (max_over_time(github_repo_traffic_views_daily{repo=~\"$repo\"}[$__range])))",
           "instant": true,
           "range": false,
           "format": "table"
@@ -830,13 +830,13 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (date) (max_over_time(github_repo_traffic_view_uniques_daily{repo=~\"$repo\"}[$__range]))",
+          "expr": "sum by (date) (max by (repo, date) (max_over_time(github_repo_traffic_view_uniques_daily{repo=~\"$repo\"}[$__range])))",
           "instant": true,
           "range": false,
           "format": "table"
         }
       ],
-      "description": "Repo page views. Today is partial (UTC).",
+      "description": "Repo page views, summed over the selected repos: someone who visits two repos counts twice in unique visitors. Today is partial (UTC).",
       "transformations": [
         {
           "id": "merge",
@@ -911,7 +911,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (date) (max_over_time(github_repo_traffic_clones_daily{repo=~\"$repo\"}[$__range]))",
+          "expr": "sum by (date) (max by (repo, date) (max_over_time(github_repo_traffic_clones_daily{repo=~\"$repo\"}[$__range])))",
           "instant": true,
           "range": false,
           "format": "table"
@@ -922,13 +922,13 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (date) (max_over_time(github_repo_traffic_clone_uniques_daily{repo=~\"$repo\"}[$__range]))",
+          "expr": "sum by (date) (max by (repo, date) (max_over_time(github_repo_traffic_clone_uniques_daily{repo=~\"$repo\"}[$__range])))",
           "instant": true,
           "range": false,
           "format": "table"
         }
       ],
-      "description": "git clones, including CI and `go install` fetches.",
+      "description": "git clones, including CI and `go install` fetches, summed over the selected repos: unique cloners are counted per repo.",
       "transformations": [
         {
           "id": "merge",
