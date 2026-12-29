@@ -9,8 +9,8 @@ version + `CHANGELOG.md`, and on merge tags `vX.Y.Z` + creates the GitHub Releas
 `ghcr.io/drumandbytes/github-actions-runner-exporter:X.Y.Z` and `:X.Y` (immutable
 — there is no floating `:1`; `:latest` tracks `main` separately).
 
-**Squash-merge every PR** with a
-[Conventional Commits](https://www.conventionalcommits.org/) title:
+**PRs are rebase-merged**, so every commit lands on `main` and needs a
+[Conventional Commits](https://www.conventionalcommits.org/) subject:
 
 | Prefix | Effect | Example |
 | --- | --- | --- |
