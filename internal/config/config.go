@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -29,21 +30,27 @@ type Config struct {
 }
 
 func FromEnv() (Config, error) {
+	var errs []error
+	duration := func(key string, def time.Duration) time.Duration {
+		d, err := envDuration(key, def)
+		errs = append(errs, err)
+		return d
+	}
 	c := Config{
 		GitHubOrg:      os.Getenv("GITHUB_ORG"),
 		GitHubToken:    os.Getenv("GITHUB_TOKEN"),
 		ListenAddr:     envString("LISTEN_ADDR", ":9222"),
-		RequestTimeout: envDuration("GITHUB_REQUEST_TIMEOUT", 10*time.Second),
+		RequestTimeout: duration("GITHUB_REQUEST_TIMEOUT", 10*time.Second),
 
-		RunnerCacheTTL:      envDuration("RUNNER_CACHE_TTL", 15*time.Second),
-		RunnerCacheMaxStale: envDuration("RUNNER_CACHE_MAX_STALE", 5*time.Minute),
+		RunnerCacheTTL:      duration("RUNNER_CACHE_TTL", 15*time.Second),
+		RunnerCacheMaxStale: duration("RUNNER_CACHE_MAX_STALE", 5*time.Minute),
 
-		OrgCacheTTL:      envDuration("ORG_CACHE_TTL", 5*time.Minute),
-		OrgCacheMaxStale: envDuration("ORG_CACHE_MAX_STALE", 30*time.Minute),
+		OrgCacheTTL:      duration("ORG_CACHE_TTL", 5*time.Minute),
+		OrgCacheMaxStale: duration("ORG_CACHE_MAX_STALE", 30*time.Minute),
 
 		AdoptionRepos:         splitList(os.Getenv("ADOPTION_REPOS")),
-		AdoptionCacheTTL:      envDuration("ADOPTION_CACHE_TTL", time.Hour),
-		AdoptionCacheMaxStale: envDuration("ADOPTION_CACHE_MAX_STALE", 3*time.Hour),
+		AdoptionCacheTTL:      duration("ADOPTION_CACHE_TTL", time.Hour),
+		AdoptionCacheMaxStale: duration("ADOPTION_CACHE_MAX_STALE", 3*time.Hour),
 	}
 
 	if c.GitHubOrg == "" {
@@ -52,7 +59,7 @@ func FromEnv() (Config, error) {
 	if c.GitHubToken == "" {
 		return Config{}, fmt.Errorf("GITHUB_TOKEN is required")
 	}
-	return c, nil
+	return c, errors.Join(errs...)
 }
 
 func envString(key, def string) string {
@@ -62,16 +69,16 @@ func envString(key, def string) string {
 	return def
 }
 
-func envDuration(key string, def time.Duration) time.Duration {
+func envDuration(key string, def time.Duration) (time.Duration, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return def
+		return def, nil
 	}
 	d, err := time.ParseDuration(v)
-	if err != nil {
-		return def
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s: %q is not a positive duration like 30s or 5m", key, v)
 	}
-	return d
+	return d, nil
 }
 
 func splitList(v string) []string {
