@@ -39,8 +39,8 @@ scrape.
 | Metric | Labels | Meaning |
 | --- | --- | --- |
 | `github_runners_up` | | 1 if runner data is available. A failing poll keeps it at 1, on cached data, until the last success is older than `RUNNER_CACHE_MAX_STALE`; also 0 until the first poll succeeds |
-| `github_runner_up` | `runner`, `os` | 1 if the runner is registered and online, 0 if offline |
-| `github_runner_busy` | `runner`, `os` | 1 if the runner is currently executing a job, 0 if idle |
+| `github_runner_up` | `runner`, `os`, `repo` | 1 if the runner is registered and online, 0 if offline. `repo` is empty (absent in Prometheus) for org-level runners |
+| `github_runner_busy` | `runner`, `os`, `repo` | 1 if the runner is currently executing a job, 0 if idle |
 | `github_org_up` | | Same for org/repo stats and `ORG_CACHE_MAX_STALE`; the first poll takes a while (about a minute after startup at ~25 repos) |
 | `github_org_info` | `org` | Always 1; the org this exporter watches. The dashboard reads it to link to github.com |
 | `github_org_repos` | `visibility` | Number of non-archived repos, by `public`/`private` |
@@ -59,6 +59,16 @@ scrape.
 | `github_repo_dependabot_ok` | `repo` | 1 if the repo's Dependabot alerts could be read, 0 if Dependabot is off, the token lacks access or the request failed |
 
 > **Renamed:** `github_org_repos_total` is now `github_org_repos` (it is a gauge, and `_total` is reserved for counters), and `github_release_asset_downloads` is now the counter `github_release_asset_downloads_total`. Update custom queries and re-import the dashboards.
+
+## Repo-level runners
+
+The org endpoint only lists runners registered to the organization. Set
+`RUNNER_REPOS` to also list runners registered to single repos; their series
+carry a `repo` label. Each repo costs one API call per `RUNNER_CACHE_TTL` (a
+304, which is free, while nothing changes), and needs **Administration** (read)
+on that repo. If any listed repo can't be read, the whole runner poll fails
+(`github_runners_up` goes to 0 once the data is stale), so a runner never just
+disappears.
 
 ## Run history
 
@@ -149,6 +159,7 @@ window it sees and alerts on the lowest.
 | `GITHUB_TOKEN` | | yes; see [Token permissions](#token-permissions) |
 | `LISTEN_ADDR` | `:9222` | |
 | `GITHUB_REQUEST_TIMEOUT` | `10s` | |
+| `RUNNER_REPOS` | | no; comma-separated repo names in `GITHUB_ORG` whose [repo-level runners](#repo-level-runners) are listed too |
 | `RUNNER_CACHE_TTL` | `15s` | |
 | `RUNNER_CACHE_MAX_STALE` | `5m` | |
 | `ORG_CACHE_TTL` | `5m` | |
@@ -165,6 +176,8 @@ A fine-grained PAT needs:
 - **Repository access: All repositories**: scoping it to a curated list means every repo-level metric (PRs, CI, Dependabot) silently only covers the repos you picked.
 - Repository permissions: **Metadata** (read, auto-included), **Pull requests** (read), **Actions** (read), **Dependabot alerts** (read).
 - Organization permissions: whatever GitHub's console offers for self-hosted runners (its REST API docs only document `admin:org` for the classic-PAT path to that endpoint; narrower fine-grained scoping isn't guaranteed available for every org plan).
+
+Repo-level runners (`RUNNER_REPOS`) additionally need **Administration** (read) on those repos.
 
 Adoption traffic (`ADOPTION_REPOS`) additionally needs **Administration** (read) on those repos, which is what GitHub's traffic endpoints require beyond push access. Stars, forks and release downloads need nothing extra. Without it, traffic metrics are simply absent (`github_repo_traffic_ok` = 0).
 

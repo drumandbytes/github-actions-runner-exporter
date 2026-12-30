@@ -15,6 +15,9 @@ type Config struct {
 	ListenAddr     string
 	RequestTimeout time.Duration
 
+	// repos (names within GITHUB_ORG) whose own runners are listed next to the org's
+	RunnerRepos []string
+
 	// runner status is real-time: short poll interval
 	RunnerCacheTTL      time.Duration
 	RunnerCacheMaxStale time.Duration
@@ -41,6 +44,8 @@ func FromEnv() (Config, error) {
 		GitHubToken:    os.Getenv("GITHUB_TOKEN"),
 		ListenAddr:     envString("LISTEN_ADDR", ":9222"),
 		RequestTimeout: duration("GITHUB_REQUEST_TIMEOUT", 10*time.Second),
+
+		RunnerRepos: splitList(os.Getenv("RUNNER_REPOS")),
 
 		RunnerCacheTTL:      duration("RUNNER_CACHE_TTL", 15*time.Second),
 		RunnerCacheMaxStale: duration("RUNNER_CACHE_MAX_STALE", 5*time.Minute),

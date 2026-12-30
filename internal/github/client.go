@@ -201,7 +201,16 @@ func (c *Client) getPage(ctx context.Context, url string, out interface{}) (next
 
 // Runners returns the org's self-hosted runners, following pagination.
 func (c *Client) Runners(ctx context.Context) ([]Runner, error) {
-	next := fmt.Sprintf("%s/orgs/%s/actions/runners?per_page=100", c.baseURL, c.org)
+	return c.runners(ctx, fmt.Sprintf("%s/orgs/%s/actions/runners?per_page=100", c.baseURL, c.org))
+}
+
+// RepoRunners returns the runners registered to one repo of the org, which
+// the org endpoint does not list. Needs Administration (read) on the repo.
+func (c *Client) RepoRunners(ctx context.Context, repo string) ([]Runner, error) {
+	return c.runners(ctx, fmt.Sprintf("%s/repos/%s/%s/actions/runners?per_page=100", c.baseURL, c.org, repo))
+}
+
+func (c *Client) runners(ctx context.Context, next string) ([]Runner, error) {
 	var runners []Runner
 	for next != "" {
 		var out listRunnersResponse
