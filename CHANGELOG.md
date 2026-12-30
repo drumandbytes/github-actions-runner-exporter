@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.3](https://github.com/drumandbytes/github-actions-runner-exporter/compare/v1.9.2...v1.9.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* disambiguate same-named workflows by filename in Feed.Poll ([55cbc36](https://github.com/drumandbytes/github-actions-runner-exporter/commit/55cbc36b26d771b6fc43a853aaa347a1ca62b20a))
+
 ## [1.9.2](https://github.com/drumandbytes/github-actions-runner-exporter/compare/v1.9.1...v1.9.2) (2026-12-29)
 
 
