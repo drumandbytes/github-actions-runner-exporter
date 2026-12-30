@@ -136,3 +136,18 @@ type PopularPath struct {
 	Count   int    `json:"count"`
 	Uniques int    `json:"uniques"`
 }
+
+// UsageItem is one line of the billing usage report: one day, repo and SKU.
+type UsageItem struct {
+	Product        string  `json:"product"` // "actions", "packages", ...
+	SKU            string  `json:"sku"`     // e.g. "Actions Linux", "Actions storage"
+	Quantity       float64 `json:"quantity"`
+	UnitType       string  `json:"unitType"` // e.g. "Minutes", "GigabyteHours"
+	GrossAmount    float64 `json:"grossAmount"`
+	NetAmount      float64 `json:"netAmount"` // after discounts, included minutes among them
+	RepositoryName string  `json:"repositoryName"`
+}
+
+type billingUsageResponse struct {
+	UsageItems []UsageItem `json:"usageItems"`
+}

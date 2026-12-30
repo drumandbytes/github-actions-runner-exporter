@@ -21,3 +21,23 @@ func TestDurations(t *testing.T) {
 		}
 	}
 }
+
+func TestBilling(t *testing.T) {
+	t.Setenv("GITHUB_ORG", "org")
+	t.Setenv("GITHUB_TOKEN", "token")
+	if c, err := FromEnv(); err != nil || c.Billing || c.BillingIncludedMinutes != 0 {
+		t.Fatalf("%+v, %v", c, err)
+	}
+	t.Setenv("GITHUB_BILLING", "true")
+	t.Setenv("GITHUB_BILLING_INCLUDED_MINUTES", "2000")
+	if c, err := FromEnv(); err != nil || !c.Billing || c.BillingIncludedMinutes != 2000 {
+		t.Fatalf("%+v, %v", c, err)
+	}
+	for key, bad := range map[string]string{"GITHUB_BILLING": "yep", "GITHUB_BILLING_INCLUDED_MINUTES": "-1"} {
+		t.Setenv(key, bad)
+		if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s=%s: err = %v", key, bad, err)
+		}
+		t.Setenv(key, "")
+	}
+}

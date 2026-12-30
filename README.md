@@ -130,6 +130,34 @@ GitHub keeps traffic for only 14 days, so the exporter must keep running to
 build history; Prometheus is the store. Not covered: container (ghcr.io) pull
 counts, which no GitHub API exposes.
 
+## Actions billing
+
+Optional, off unless `GITHUB_BILLING=true`. Reads the organization's usage
+report for the current calendar month (UTC) every `BILLING_CACHE_TTL`, and
+needs the organization permission **Administration** (read). Without it the
+rest of the exporter works as before and `github_billing_up` stays 0.
+The endpoint belongs to GitHub's enhanced billing platform and may change.
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `github_billing_up` | | Same as `github_org_up`, for billing and `BILLING_CACHE_MAX_STALE` |
+| `github_billing_actions_minutes` | `repo`, `visibility`, `sku` | Minutes used this month, e.g. `sku="Actions Linux"` |
+| `github_billing_actions_gross_amount_dollars` | `repo`, `visibility`, `sku` | Usage at list price, storage SKUs included |
+| `github_billing_actions_net_amount_dollars` | `repo`, `visibility`, `sku` | What is actually billed, after included usage and discounts |
+| `github_billing_actions_included_minutes` | | `GITHUB_BILLING_INCLUDED_MINUTES`, if set (GitHub's API doesn't report the plan's quota) |
+
+Public repos' standard runner minutes are free but still appear in the report,
+so leave them out when comparing with the quota:
+
+```promql
+sum(github_billing_actions_minutes{visibility!="public"}) / sum(github_billing_actions_included_minutes) > 0.8
+```
+
+Minutes are as reported: Windows and macOS minutes use up the quota faster
+than Linux ones, which this sum does not weigh. `visibility` is `unknown` for a
+repo the org no longer lists (deleted or renamed), so its minutes still count.
+There are no usage series until the month's first run.
+
 ## Rate limit
 
 The budget comes from the `X-RateLimit-*` headers of the exporter's own API
@@ -156,6 +184,10 @@ window it sees and alerts on the lowest.
 | `ADOPTION_REPOS` | | no; enables [adoption stats](#adoption-stats). Repo names, and/or `public` for all public repos |
 | `ADOPTION_CACHE_TTL` | `1h` | no; above `2h`, unchanged responses count against the rate limit again |
 | `ADOPTION_CACHE_MAX_STALE` | `3h` | |
+| `GITHUB_BILLING` | `false` | no; `true` enables [Actions billing](#actions-billing) |
+| `GITHUB_BILLING_INCLUDED_MINUTES` | | no; the plan's monthly included minutes |
+| `BILLING_CACHE_TTL` | `1h` | |
+| `BILLING_CACHE_MAX_STALE` | `3h` | |
 
 Durations use Go syntax (`30s`, `5m`, `1h30m`). The exporter exits at startup if one is invalid or not positive.
 
@@ -165,6 +197,8 @@ A fine-grained PAT needs:
 - **Repository access: All repositories**: scoping it to a curated list means every repo-level metric (PRs, CI, Dependabot) silently only covers the repos you picked.
 - Repository permissions: **Metadata** (read, auto-included), **Pull requests** (read), **Actions** (read), **Dependabot alerts** (read).
 - Organization permissions: whatever GitHub's console offers for self-hosted runners (its REST API docs only document `admin:org` for the classic-PAT path to that endpoint; narrower fine-grained scoping isn't guaranteed available for every org plan).
+
+Billing (`GITHUB_BILLING`) additionally needs the organization permission **Administration** (read).
 
 Adoption traffic (`ADOPTION_REPOS`) additionally needs **Administration** (read) on those repos, which is what GitHub's traffic endpoints require beyond push access. Stars, forks and release downloads need nothing extra. Without it, traffic metrics are simply absent (`github_repo_traffic_ok` = 0).
 

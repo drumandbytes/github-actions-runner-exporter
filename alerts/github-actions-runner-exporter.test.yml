@@ -131,3 +131,21 @@ tests:
             exp_annotations:
               summary: app has 2 open critical Dependabot alert(s)
               description: A dependency has a known critical vulnerability with an available advisory.
+
+  # 1700 of 2000 included minutes on private repos; the public repo's minutes are free and don't count
+  - interval: 1m
+    input_series:
+      - series: 'github_billing_actions_minutes{repo="app",visibility="private",sku="Actions Linux"}'
+        values: 1700x20
+      - series: 'github_billing_actions_minutes{repo="site",visibility="public",sku="Actions Linux"}'
+        values: 9000x20
+      - series: 'github_billing_actions_included_minutes'
+        values: 2000x20
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: GithubActionsMinutesHigh
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: 85% of the included Actions minutes are used
+              description: Workflows in private repos stop (or start to cost money) once the month's included minutes run out.
