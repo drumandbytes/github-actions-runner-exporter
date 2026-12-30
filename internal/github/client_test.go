@@ -282,3 +282,27 @@ func TestIdleCacheEntriesAreDropped(t *testing.T) {
 		t.Fatalf("%d not modified, want %d: /polled must stay cached", notModified, polls-1)
 	}
 }
+
+func TestBillingUsage(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.String()
+		_, _ = w.Write([]byte(`{"usageItems":[{"date":"2026-10-01T00:00:00Z","product":"actions","sku":"Actions Linux",` +
+			`"quantity":12,"unitType":"Minutes","grossAmount":0.072,"netAmount":0.012,"repositoryName":"app"}]}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient("org", "token", time.Second)
+	c.baseURL = srv.URL
+	items, err := c.BillingUsage(context.Background(), 2026, time.October)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "/organizations/org/settings/billing/usage?year=2026&month=10" {
+		t.Fatalf("url = %s", got)
+	}
+	want := UsageItem{Product: "actions", SKU: "Actions Linux", Quantity: 12, UnitType: "Minutes", GrossAmount: 0.072, NetAmount: 0.012, RepositoryName: "app"}
+	if len(items) != 1 || items[0] != want {
+		t.Fatalf("items = %+v", items)
+	}
+}

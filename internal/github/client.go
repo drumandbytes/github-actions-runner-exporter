@@ -399,3 +399,14 @@ func (c *Client) TrafficPaths(ctx context.Context, repo string) ([]PopularPath, 
 	err := c.get(ctx, fmt.Sprintf("%s/repos/%s/%s/traffic/popular/paths", c.baseURL, c.org, repo), &out)
 	return out, err
 }
+
+// BillingUsage returns the org's usage lines for one month. Needs the
+// organization permission Administration (read).
+func (c *Client) BillingUsage(ctx context.Context, year int, month time.Month) ([]UsageItem, error) {
+	var out billingUsageResponse
+	url := fmt.Sprintf("%s/organizations/%s/settings/billing/usage?year=%d&month=%d", c.baseURL, c.org, year, month)
+	if err := c.get(ctx, url, &out); err != nil {
+		return nil, err
+	}
+	return out.UsageItems, nil
+}

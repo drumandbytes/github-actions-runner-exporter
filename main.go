@@ -8,11 +8,13 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/adoption"
+	"github.com/drumandbytes/github-actions-runner-exporter/internal/billing"
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/collector"
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/config"
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/fetch"
@@ -50,6 +52,13 @@ func main() {
 			return adoption.Build(ctx, client, cfg.AdoptionRepos, log)
 		}, cfg.AdoptionCacheTTL, cfg.AdoptionCacheMaxStale, log)
 		registry.MustRegister(collector.NewAdoption(adoptionFetcher, cfg.AdoptionCacheTTL, cfg.AdoptionCacheMaxStale))
+	}
+
+	if cfg.Billing {
+		billingFetcher := fetch.New(func(ctx context.Context) (billing.Summary, error) {
+			return billing.Build(ctx, client, time.Now())
+		}, cfg.BillingCacheTTL, cfg.BillingCacheMaxStale, log)
+		registry.MustRegister(collector.NewBilling(billingFetcher, cfg.BillingIncludedMinutes, cfg.BillingCacheTTL, cfg.BillingCacheMaxStale))
 	}
 
 	mux := http.NewServeMux()

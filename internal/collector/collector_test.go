@@ -10,6 +10,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/drumandbytes/github-actions-runner-exporter/internal/billing"
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/fetch"
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/github"
 	"github.com/drumandbytes/github-actions-runner-exporter/internal/orgstats"
@@ -48,6 +49,27 @@ github_repo_dependabot_ok{repo="ok"} 1
 github_repo_open_prs{repo="ok"} 0
 `
 	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "github_repo_open_prs", "github_repo_dependabot_ok"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBillingMetrics(t *testing.T) {
+	f := fetcher(t, billing.Summary{Usage: []billing.Usage{
+		{Repo: "app", Visibility: "private", SKU: "Actions Linux", Minutes: 15, HasMinutes: true},
+		{Repo: "app", Visibility: "private", SKU: "Actions storage"},
+	}})
+	reg := prometheus.NewPedanticRegistry()
+	reg.MustRegister(NewBilling(f, 2000, time.Hour, time.Hour))
+
+	want := `
+# HELP github_billing_actions_included_minutes The plan's monthly included Actions minutes, as set in GITHUB_BILLING_INCLUDED_MINUTES.
+# TYPE github_billing_actions_included_minutes gauge
+github_billing_actions_included_minutes 2000
+# HELP github_billing_actions_minutes Actions minutes used, as reported: no OS multiplier, public repos' free minutes included. Current calendar month (UTC) to date. Polled every 1h0m0s.
+# TYPE github_billing_actions_minutes gauge
+github_billing_actions_minutes{repo="app",sku="Actions Linux",visibility="private"} 15
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "github_billing_actions_minutes", "github_billing_actions_included_minutes"); err != nil {
 		t.Fatal(err)
 	}
 }

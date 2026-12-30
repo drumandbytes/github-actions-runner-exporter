@@ -77,3 +77,13 @@ groups:
         annotations:
           summary: "{{ $labels.repo }} has {{ $value }} open critical Dependabot alert(s)"
           description: A dependency has a known critical vulnerability with an available advisory.
+
+      - alert: GithubActionsMinutesHigh
+        # Needs GITHUB_BILLING=true and GITHUB_BILLING_INCLUDED_MINUTES; silent otherwise. Public repos' minutes are free.
+        expr: sum(github_billing_actions_minutes{visibility!="public"}) / sum(github_billing_actions_included_minutes) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the included Actions minutes are used"
+          description: Workflows in private repos stop (or start to cost money) once the month's included minutes run out.
