@@ -285,3 +285,104 @@ func TestWorkflowLabelFromWorkflowList(t *testing.T) {
 		t.Fatalf("%d runs_total series, want only the workflow-named one", n)
 	}
 }
+
+// GitHub allows two workflow files in one repo to declare the same name
+// (both "CI"). The CI metrics label only by repo+workflow, so identical
+// values would collide into duplicate series and fail the whole gather.
+// Poll must tell them apart by filename, keep both visible (a failure in
+// one must not hide behind a later pass in the other), and land their jobs
+// in separate histogram series. Unique names stay as they are.
+func TestSameNamedWorkflowsDisambiguatedByFilename(t *testing.T) {
+	active := []github.Workflow{
+		{ID: 10, Name: "CI", Path: ".github/workflows/ci-a.yml", State: "active"},
+		{ID: 11, Name: "CI", Path: ".github/workflows/ci-b.yml", State: "active"},
+		{ID: 12, Name: "Release", Path: ".github/workflows/release.yml", State: "active"},
+	}
+	mkRun := func(id, workflowID int64, conclusion string) github.WorkflowRun {
+		r := run(id, 1, "completed", t0.Add(time.Minute))
+		r.WorkflowID, r.Conclusion = workflowID, conclusion
+		return r
+	}
+	c := &fakeClient{
+		runs: []github.WorkflowRun{
+			mkRun(1, 10, "failure"),
+			mkRun(2, 11, "success"),
+			mkRun(3, 12, "success"),
+		},
+		jobs: map[int64][]github.Job{
+			1: {job(100, t0.Add(time.Minute))},
+			2: {job(101, t0.Add(time.Minute))},
+			3: {job(102, t0.Add(time.Minute))},
+		},
+	}
+	f := newFeed((&clock{t0}).now)
+
+	got, err := f.Poll(context.Background(), c, "repo", active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ name, conclusion string }{
+		{"CI (ci-a.yml)", "failure"},
+		{"CI (ci-b.yml)", "success"},
+		{"Release", "success"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d workflows, want %d: %+v", len(got), len(want), got)
+	}
+	seen := map[string]bool{}
+	for i, w := range want {
+		if got[i].Name != w.name || !got[i].HasRun || got[i].LastConclusion != w.conclusion {
+			t.Fatalf("workflow %d = %+v, want name %q conclusion %q", i, got[i], w.name, w.conclusion)
+		}
+		if seen[got[i].Name] {
+			t.Fatalf("duplicate workflow name %q would collide in the CI metrics", got[i].Name)
+		}
+		seen[got[i].Name] = true
+	}
+
+	// same job_name/runner/labels for all three, so three series in each
+	// histogram means the workflow label alone keeps them apart
+	for _, metric := range []string{"github_job_queue_seconds", "github_job_run_seconds"} {
+		if n := testutil.CollectAndCount(f, metric); n != 3 {
+			t.Fatalf("%s series = %d, want 3 separate workflow series", metric, n)
+		}
+	}
+	if n := testutil.CollectAndCount(f, "github_workflow_runs_total"); n != 3 {
+		t.Fatalf("runs_total series = %d, want 3", n)
+	}
+	for _, w := range want {
+		if n := testutil.ToFloat64(f.runs.WithLabelValues("repo", w.name, w.conclusion)); n != 1 {
+			t.Fatalf("runs_total{workflow=%q,conclusion=%q} = %v, want 1", w.name, w.conclusion, n)
+		}
+	}
+}
+
+// The filename suffix itself can collide with a workflow literally named
+// "CI (ci-a.yml)", and a missing path gives no filename to append; either
+// way the resolved names must stay distinct.
+func TestWorkflowNamesAvoidCollisions(t *testing.T) {
+	names := workflowNames([]github.Workflow{
+		{ID: 10, Name: "CI", Path: ".github/workflows/ci-a.yml"},
+		{ID: 11, Name: "CI", Path: ".github/workflows/ci-b.yml"},
+		{ID: 12, Name: "CI (ci-a.yml)", Path: ".github/workflows/other.yml"},
+		{ID: 13, Name: "Build"},
+		{ID: 14, Name: "Build"},
+	})
+	want := map[int64]string{
+		10: "CI (ci-a.yml) (10)",
+		11: "CI (ci-b.yml)",
+		12: "CI (ci-a.yml)",
+		13: "Build (13)",
+		14: "Build (14)",
+	}
+	seen := map[string]bool{}
+	for id, w := range want {
+		if names[id] != w {
+			t.Fatalf("workflow %d name = %q, want %q", id, names[id], w)
+		}
+		if seen[names[id]] {
+			t.Fatalf("duplicate resolved name %q", names[id])
+		}
+		seen[names[id]] = true
+	}
+}

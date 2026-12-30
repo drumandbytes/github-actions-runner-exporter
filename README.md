@@ -81,7 +81,10 @@ Prometheus does.
 - Skipped jobs and jobs cancelled before a runner picked them up aren't
   recorded. The job's label is `job_name`, since Prometheus reserves `job`
   for the scrape job. `workflow` is the workflow's own name, never a run's
-  title (Dependabot titles every run differently). GitHub-hosted runners show as `runner="github-hosted"` (their
+  title (Dependabot titles every run differently). If two active workflows
+  in a repo share a name, the filename is appended to tell them apart, e.g.
+  `workflow="CI (ci-a.yml)"` and `workflow="CI (ci-b.yml)"`; unique names
+  are unchanged. GitHub-hosted runners show as `runner="github-hosted"` (their
   names are unique per job). `runner_label` is the job's `runs-on` labels
   minus `self-hosted`, e.g. `oracle-x64` / `oracle-arm64`: one per pool.
 - Buckets: 5s, 10s, 30s, 1m, 2m, 3m, 5m, 10m, 15m, 20m, 30m, 60m.

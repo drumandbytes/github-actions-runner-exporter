@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -110,19 +111,56 @@ func (f *Feed) Poll(ctx context.Context, client Client, repo string, active []gi
 		f.repos[repo] = st
 	}
 	seedErr := st.seed(ctx, client, repo, active, now)
-	names := make(map[int64]string, len(active))
-	for _, wf := range active {
-		names[wf.ID] = wf.Name
-	}
+	names := workflowNames(active)
 	advanceErr := f.advance(ctx, client, repo, st, names, now)
 
 	out := make([]WorkflowCI, 0, len(active))
 	for _, wf := range active {
 		ci := st.last[wf.ID]
-		ci.Name = wf.Name
+		ci.Name = names[wf.ID]
 		out = append(out, ci)
 	}
 	return out, errors.Join(seedErr, advanceErr)
+}
+
+// workflowNames maps workflow ID to the `workflow` label value. GitHub lets
+// two workflow files in a repo declare the same name (both "CI"), and the CI
+// metrics label only by repo+workflow: identical values would collide into
+// duplicate series and fail the whole gather, and would mix the two
+// workflows' job histograms and run counter. So when active workflows share
+// a name, each gets its filename appended ("CI (ci-a.yml)"); unique names
+// stay as they are. A generated name that would still collide (another
+// workflow is literally named "CI (ci-a.yml)", or the API sent no path)
+// falls back to appending the workflow ID until it's distinct.
+func workflowNames(active []github.Workflow) map[int64]string {
+	counts := make(map[string]int, len(active))
+	for _, wf := range active {
+		counts[wf.Name]++
+	}
+	names := make(map[int64]string, len(active))
+	taken := make(map[string]bool, len(active))
+	for _, wf := range active {
+		if counts[wf.Name] == 1 {
+			names[wf.ID] = wf.Name
+			taken[wf.Name] = true
+		}
+	}
+	for _, wf := range active {
+		if counts[wf.Name] == 1 {
+			continue
+		}
+		suffix := path.Base(wf.Path)
+		if suffix == "." || suffix == "/" {
+			suffix = fmt.Sprint(wf.ID)
+		}
+		name := fmt.Sprintf("%s (%s)", wf.Name, suffix)
+		for taken[name] {
+			name = fmt.Sprintf("%s (%d)", name, wf.ID)
+		}
+		names[wf.ID] = name
+		taken[name] = true
+	}
+	return names
 }
 
 // seed looks up each workflow's latest run once, so the last-run snapshot is
