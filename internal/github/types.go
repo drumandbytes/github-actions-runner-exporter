@@ -34,6 +34,7 @@ type Repo struct {
 type Workflow struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
+	Path  string `json:"path"`  // e.g. ".github/workflows/ci.yml"
 	State string `json:"state"` // "active" | "disabled_manually" | "disabled_inactivity" | ...
 }
 
