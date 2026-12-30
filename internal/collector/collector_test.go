@@ -51,3 +51,24 @@ github_repo_open_prs{repo="ok"} 0
 		t.Fatal(err)
 	}
 }
+
+func TestRunnersCarryTheirRepo(t *testing.T) {
+	rs := fetcher(t, runners.Summary{Runners: []runners.Runner{
+		{Name: "a", OS: "Linux", Up: true},
+		{Repo: "app", Name: "a", OS: "Linux"},
+	}})
+	c := New("org", rs, fetcher(t, orgstats.Summary{}), func() map[time.Time]github.RateLimit { return nil },
+		time.Hour, time.Hour, time.Hour, time.Hour)
+	reg := prometheus.NewPedanticRegistry()
+	reg.MustRegister(c)
+
+	want := `
+# HELP github_runner_up Whether the self-hosted runner is registered and online (1) or offline (0). repo is empty for org-level runners. Polled every 1h0m0s.
+# TYPE github_runner_up gauge
+github_runner_up{os="Linux",repo="",runner="a"} 1
+github_runner_up{os="Linux",repo="app",runner="a"} 0
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "github_runner_up"); err != nil {
+		t.Fatal(err)
+	}
+}

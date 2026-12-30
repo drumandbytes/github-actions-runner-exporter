@@ -61,9 +61,9 @@ func New(org string, runnerFetcher *fetch.Fetcher[runners.Summary], orgFetcher *
 		runnersUp: desc("runners", "up",
 			upHelp("runner", runnerMaxStale)+runnerNote, nil),
 		runnerUp: desc("runner", "up",
-			"Whether the self-hosted runner is registered and online (1) or offline (0)."+runnerNote, []string{"runner", "os"}),
+			"Whether the self-hosted runner is registered and online (1) or offline (0). repo is empty for org-level runners."+runnerNote, []string{"runner", "os", "repo"}),
 		runnerBusy: desc("runner", "busy",
-			"Whether the runner is currently executing a job (1) or idle (0)."+runnerNote, []string{"runner", "os"}),
+			"Whether the runner is currently executing a job (1) or idle (0). repo is empty for org-level runners."+runnerNote, []string{"runner", "os", "repo"}),
 
 		orgUp: desc("org", "up",
 			upHelp("org/repo", orgMaxStale)+orgNote, nil),
@@ -148,8 +148,8 @@ func (c *Collector) collectRunners(ch chan<- prometheus.Metric) {
 		if r.Busy {
 			busy = 1
 		}
-		ch <- prometheus.MustNewConstMetric(c.runnerUp, prometheus.GaugeValue, up, r.Name, r.OS)
-		ch <- prometheus.MustNewConstMetric(c.runnerBusy, prometheus.GaugeValue, busy, r.Name, r.OS)
+		ch <- prometheus.MustNewConstMetric(c.runnerUp, prometheus.GaugeValue, up, r.Name, r.OS, r.Repo)
+		ch <- prometheus.MustNewConstMetric(c.runnerBusy, prometheus.GaugeValue, busy, r.Name, r.OS, r.Repo)
 	}
 }
 

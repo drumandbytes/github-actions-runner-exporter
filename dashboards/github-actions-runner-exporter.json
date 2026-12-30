@@ -190,7 +190,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(max by (runner) (github_runner_up))",
+          "expr": "sum(max by (runner, repo) (github_runner_up))",
           "instant": true
         }
       ],
@@ -248,7 +248,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count(max by (runner) (github_runner_up) == 0) or vector(0)",
+          "expr": "count(max by (runner, repo) (github_runner_up) == 0) or vector(0)",
           "instant": true
         }
       ],
@@ -306,7 +306,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(max by (runner) (github_runner_busy))",
+          "expr": "sum(max by (runner, repo) (github_runner_busy))",
           "instant": true
         }
       ],
@@ -516,7 +516,7 @@
       },
       "targets": [
         {
-          "expr": "max by (runner, os) (github_runner_up)",
+          "expr": "max by (runner, os, repo) (github_runner_up)",
           "legendFormat": "{{runner}}",
           "range": true,
           "instant": false,
@@ -559,7 +559,7 @@
       },
       "targets": [
         {
-          "expr": "max by (runner, os) (github_runner_busy)",
+          "expr": "max by (runner, os, repo) (github_runner_busy)",
           "legendFormat": "{{runner}}",
           "range": true,
           "instant": false,

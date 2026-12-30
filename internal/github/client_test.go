@@ -282,3 +282,29 @@ func TestIdleCacheEntriesAreDropped(t *testing.T) {
 		t.Fatalf("%d not modified, want %d: /polled must stay cached", notModified, polls-1)
 	}
 }
+
+func TestRepoRunnersPaginates(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/org/repo/actions/runners" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Query().Get("page") == "" {
+			w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?page=2>; rel="next"`, r.Host, r.URL.Path))
+			_, _ = w.Write([]byte(`{"runners":[{"name":"a","status":"online"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"runners":[{"name":"b","status":"offline","busy":false}]}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient("org", "token", time.Second)
+	c.baseURL = srv.URL
+	rs, err := c.RepoRunners(context.Background(), "repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 2 || rs[0].Name != "a" || rs[1].Status != "offline" {
+		t.Fatalf("runners = %+v", rs)
+	}
+}

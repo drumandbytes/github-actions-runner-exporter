@@ -33,7 +33,7 @@ func main() {
 	client := github.NewClient(cfg.GitHubOrg, cfg.GitHubToken, cfg.RequestTimeout)
 
 	runnerFetcher := fetch.New(func(ctx context.Context) (runners.Summary, error) {
-		return runners.Build(ctx, client)
+		return runners.Build(ctx, client, cfg.RunnerRepos)
 	}, cfg.RunnerCacheTTL, cfg.RunnerCacheMaxStale, log)
 
 	feed := orgstats.NewFeed()

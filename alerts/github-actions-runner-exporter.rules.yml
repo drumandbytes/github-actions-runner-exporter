@@ -5,7 +5,7 @@ groups:
   - name: github-actions-runner-exporter
     rules:
       - alert: GithubRunnerOffline
-        expr: max by (runner, os) (github_runner_up) == 0
+        expr: max by (runner, os, repo) (github_runner_up) == 0
         for: 10m
         labels:
           severity: warning
